@@ -264,6 +264,11 @@ function calcScore(m) {
     Math.round((s / 75) * 40) + Math.round((w / 20) * 35) - Math.round((e / 25) * 35) + 20,
   ));
 }
+// Average of a stat across only the matches that have stats (quick-logged ones have none)
+function statAvg(ms, k) {
+  const st = ms.filter(m => m.perfScore != null);
+  return st.length ? st.reduce((t, m) => t + (m[k] || 0), 0) / st.length : 0;
+}
 function scoreLabel(s) {
   if (s >= 90) return { label: 'Elite',             color: C.accent  };
   if (s >= 75) return { label: 'Strong',            color: C.info    };
@@ -354,15 +359,25 @@ function Chip({ label, selected, onPress, color = C.accent }) {
 
 /** +/− counter */
 function Stepper({ label, value, onChange, min = 0, max = 999, unit = '' }) {
+  const clamp = n => Math.min(max, Math.max(min, n));
   return (
     <View>
       {label && <Text style={s.label}>{label}</Text>}
       <View style={s.stepperRow}>
-        <TouchableOpacity style={s.stepBtn} onPress={() => onChange(Math.max(min, value - 1))}>
+        <TouchableOpacity style={s.stepBtn} onPress={() => onChange(clamp(value - 1))}>
           <Text style={s.stepBtnText}>−</Text>
         </TouchableOpacity>
-        <Text style={s.stepVal}>{value}{unit}</Text>
-        <TouchableOpacity style={s.stepBtn} onPress={() => onChange(Math.min(max, value + 1))}>
+        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+          <TextInput
+            value={String(value)}
+            keyboardType="number-pad"
+            selectTextOnFocus
+            onChangeText={t => { const d = t.replace(/\D/g, ''); onChange(d === '' ? min : clamp(parseInt(d, 10))); }}
+            style={[{ width: Math.max(30, String(value).length * 11 + 10), textAlign: 'center', fontSize: 16, fontWeight: '800', color: C.text, padding: 0 }, Platform.OS === 'web' ? { outlineStyle: 'none' } : null]}
+          />
+          {unit ? <Text style={{ fontSize: 14, fontWeight: '800', color: C.text }}>{unit}</Text> : null}
+        </View>
+        <TouchableOpacity style={s.stepBtn} onPress={() => onChange(clamp(value + 1))}>
           <Text style={s.stepBtnText}>+</Text>
         </TouchableOpacity>
       </View>
@@ -899,230 +914,375 @@ const BLANK = {
   practiceFirstServesMade:0, practiceFirstServesAttempted:0,
 };
 
-function LogScreen({ onSave, onCancel }) {
-  const [form, setForm] = useState({ ...BLANK });
-  const [step, setStep] = useState(0);
-  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
-  const isPrac = form.sessionType === 'practice';
-  const steps = isPrac ? ['Type','Details','Stats','Mood'] : ['Type','Result','Details','Stats','Mood'];
-  const cStep = isPrac
-    ? ['type','pdet','pstat','mood'][step]
-    : ['type','result','details','stats','mood'][step];
+function LogScreen({ matches = [], onSave, onCancel }) {
+  const lastMatch = matches.find(m => m.sessionType !== 'practice');
+  const lastPrac  = matches.find(m => m.sessionType === 'practice');
+  const recentOpps = [...new Set(matches.filter(m => m.sessionType !== 'practice' && m.opponent).map(m => m.opponent))].slice(0, 4);
 
+  const [form, setForm] = useState(() => ({
+    ...BLANK,
+    result: '',
+    surface:  lastMatch?.surface || BLANK.surface,
+    format:   lastMatch?.format  || BLANK.format,
+    practiceDuration:  lastPrac?.practiceDuration  || BLANK.practiceDuration,
+    practiceIntensity: lastPrac?.practiceIntensity || BLANK.practiceIntensity,
+    practiceFocus:     lastPrac?.practiceFocus ? [...lastPrac.practiceFocus] : [],
+  }));
+  const [sets, setSets]           = useState([{ a: '', b: '' }, { a: '', b: '' }]);
+  const [resultManual, setManual] = useState(false);
+  const [showStats, setShowStats] = useState(false);
+  const [showMore, setShowMore]   = useState(false);
+  const [editDate, setEditDate]   = useState(false);
+  const [statsTouched, setTouched] = useState(false);
+
+  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  const setStat = (k, v) => { set(k, v); setTouched(true); };
+  const isPrac = form.sessionType === 'practice';
+
+  // Score from the set boxes
+  const validSets = sets.filter(x => x.a !== '' && x.b !== '');
+  const score     = validSets.map(x => `${x.a}-${x.b}`).join(', ');
+  const gamesWon  = validSets.reduce((t, x) => t + (+x.a), 0);
+  const gamesLost = validSets.reduce((t, x) => t + (+x.b), 0);
+  const setsWon   = validSets.filter(x => +x.a > +x.b).length;
+  const setsLost  = validSets.filter(x => +x.b > +x.a).length;
+  useEffect(() => {
+    if (resultManual || !validSets.length) return;
+    if (setsWon > setsLost) set('result', 'W');
+    else if (setsLost > setsWon) set('result', 'L');
+  }, [score]);
+
+  const updateSet = (i, key, text) => setSets(prev => prev.map((x, j) => (j === i ? { ...x, [key]: text.replace(/\D/g, '').slice(0, 2) } : x)));
   const toggleFocus = v => set('practiceFocus',
     form.practiceFocus.includes(v) ? form.practiceFocus.filter(x => x !== v) : [...form.practiceFocus, v],
   );
 
+  const canSave = isPrac || !!form.result;
+
   function save() {
-    const perfScore = calcScore(form);
-    onSave({ ...form, perfScore });
+    if (!canSave) return;
+    const data = { ...form, opponent: form.opponent.trim() };
+    if (isPrac) {
+      data.result = ''; data.perfScore = null;
+    } else {
+      data.score = score; data.gamesWon = gamesWon; data.gamesLost = gamesLost;
+      if (!statsTouched) { data.firstServe = 0; data.winners = 0; data.errors = 0; data.aces = 0; data.dfs = 0; }
+      data.perfScore = statsTouched ? calcScore(data) : null;
+    }
+    onSave(data);
   }
+
+  const chipBox = (on, color = C.accent) => ({ paddingHorizontal: 14, paddingVertical: 9, borderRadius: 14, borderWidth: 2, borderColor: on ? color : C.border, backgroundColor: on ? color + '1A' : '#FFFFFF' });
+  const setBox = { width: 64, height: 52, textAlign: 'center', fontSize: 24, fontWeight: '700', padding: 0, fontFamily: HEAD, ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : null) };
+  const niceDate = (() => { const d = parseISO(form.date); return d ? (form.date === localISO(new Date()) ? 'Today' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) : 'Pick a date'; })();
 
   return (
     <View style={[s.fill, { backgroundColor: C.bg }]}>
       {/* Header */}
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 20, paddingTop: 12, borderBottomWidth: 1, borderBottomColor: C.border }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8 }}>
         <View>
-          <Text style={[s.brandText, { fontSize: 24 }]}>{isPrac ? 'Log Practice' : 'Log Match'}</Text>
-          <Text style={{ color: C.muted, fontSize: 12 }}>Step {step + 1} of {steps.length}</Text>
+          <Text style={[s.brandText, { fontSize: 26 }]}>Log session</Text>
+          <Text style={{ color: C.muted, fontSize: 12, fontWeight: '600' }}>About 10 seconds</Text>
         </View>
         <TouchableOpacity onPress={onCancel} style={s.btnGhost}>
           <Text style={s.btnGhostText}>Cancel</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Step dots */}
-      <View style={{ flexDirection: 'row', alignItems: 'center', padding: 16, paddingBottom: 8 }}>
-        {steps.map((_, i) => (
-          <React.Fragment key={i}>
-            <TouchableOpacity onPress={() => i < step && setStep(i)}>
-              <View style={[s.stepDot, i < step && s.stepDotDone, i === step && s.stepDotActive]}>
-                <Text style={{ fontSize: 10, fontWeight: '700', color: i < step ? '#FFFFFF' : i === step ? C.accent : C.muted }}>
-                  {i < step ? '✓' : i + 1}
-                </Text>
-              </View>
-            </TouchableOpacity>
-            {i < steps.length - 1 && <View style={[s.stepLine, i < step && { backgroundColor: C.accentSoft }]} />}
-          </React.Fragment>
-        ))}
-      </View>
-
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 100 }}>
+        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 120, gap: 14 }} keyboardShouldPersistTaps="handled">
 
-          {/* Session type */}
-          {cStep === 'type' && (
-            <View style={{ gap: 12 }}>
-              <Text style={s.sectionTitle}>What are you logging?</Text>
-              {[{ v:'match',icon:'🎾',title:'Match',desc:'vs an opponent'},{v:'practice',icon:'🏋️',title:'Practice',desc:'Drills or training'}].map(o => (
-                <TouchableOpacity key={o.v} onPress={() => set('sessionType', o.v)} style={[s.card, { padding: 18, borderColor: form.sessionType === o.v ? C.accent : C.border, backgroundColor: form.sessionType === o.v ? C.accentGlow : C.card }]}>
-                  <Text style={{ fontSize: 26, marginBottom: 6 }}>{o.icon}</Text>
-                  <Text style={{ fontSize: 14, fontWeight: '700', color: form.sessionType === o.v ? C.accent : C.text, marginBottom: 2 }}>{o.title}</Text>
-                  <Text style={{ fontSize: 12, color: C.muted }}>{o.desc}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
+          {/* Match / Practice */}
+          <View style={s.modeToggle}>
+            {[['match', 'Match'], ['practice', 'Practice']].map(([v, label]) => (
+              <TouchableOpacity key={v} style={[s.modeBtn, form.sessionType === v && s.modeBtnActive]} onPress={() => set('sessionType', v)}>
+                <Text style={[s.modeBtnText, form.sessionType === v && { color: C.ink }]}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
 
-          {/* Match result */}
-          {cStep === 'result' && (
-            <View>
-              <Text style={[s.sectionTitle, { marginBottom: 16 }]}>How did it go?</Text>
-              <View style={{ flexDirection: 'row', gap: 12 }}>
-                {[{ label:'🏆 Win',v:'W'},{label:'😤 Loss',v:'L'}].map(o => (
-                  <TouchableOpacity key={o.v} onPress={() => set('result', o.v)} style={{ flex:1, padding:18, borderRadius:12, alignItems:'center', borderWidth: 2, borderColor: form.result===o.v?(o.v==='W'?C.accent:C.danger):C.border, backgroundColor: form.result===o.v?(o.v==='W'?C.accentGlow:'rgba(198,40,40,0.10)'):C.surface }}>
-                    <Text style={{ fontSize: 16, fontWeight: '700', color: form.result===o.v?(o.v==='W'?C.accent:C.danger):C.muted }}>{o.label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          )}
-
-          {/* Match details */}
-          {cStep === 'details' && (
-            <View>
-              <Text style={[s.sectionTitle, { marginBottom: 16 }]}>Match details</Text>
-              <View style={{ flexDirection: 'row', gap: 12 }}>
-                <View style={{ flex: 1 }}><Field label="Opponent" placeholder="e.g. J. Smith" value={form.opponent} onChangeText={v => set('opponent', v)} /></View>
-                <View style={{ flex: 1 }}><Field label="Score" placeholder="e.g. 6-4, 7-5" value={form.score} onChangeText={v => set('score', v)} /></View>
+          {!isPrac ? (
+            <>
+              {/* Result */}
+              <View>
+                <SectionLabel>How did it go?</SectionLabel>
+                <View style={{ flexDirection: 'row', gap: 12 }}>
+                  {[{ label: 'Win', v: 'W', col: C.accent }, { label: 'Loss', v: 'L', col: C.danger }].map(o => {
+                    const on = form.result === o.v;
+                    return (
+                      <TouchableOpacity key={o.v} onPress={() => { set('result', o.v); setManual(true); }} style={{ flex: 1, paddingVertical: 20, borderRadius: 22, alignItems: 'center', borderWidth: 2, borderColor: on ? C.ink : C.border, backgroundColor: on ? (o.v === 'W' ? C.accent : C.danger) : '#FFFFFF' }}>
+                        <Text style={{ fontSize: 22, fontWeight: '700', fontFamily: HEAD, color: on ? '#FFFFFF' : C.muted }}>{o.label}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
               </View>
 
-              <SectionLabel>Match Format</SectionLabel>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
-                {MATCH_FORMATS.map(f => (
-                  <TouchableOpacity key={f.value} onPress={() => set('format', f.value)} style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, borderWidth: 1.5, borderColor: form.format === f.value ? C.accent : C.border, backgroundColor: form.format === f.value ? C.accentGlow : C.surface }}>
-                    <Text style={{ fontSize: 12, fontWeight: '700', color: form.format === f.value ? C.accent : C.text }}>{f.icon} {f.label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-
-              <SectionLabel>Surface</SectionLabel>
-              <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
-                {SURFACES.map(o => <Chip key={o.value} label={o.label} selected={form.surface === o.value} onPress={() => set('surface', o.value)} style={{ flex: 1 }} />)}
-              </View>
-
-              <View style={{ flexDirection: 'row', gap: 12 }}>
-                <View style={{ flex: 1 }}><Field label="Date" placeholder="YYYY-MM-DD" value={form.date} onChangeText={v => set('date', v)} /></View>
-                <View style={{ flex: 1 }}><Field label="Opp. UTR (opt.)" placeholder="e.g. 8.5" value={form.utr} onChangeText={v => set('utr', v)} keyboardType="decimal-pad" /></View>
-              </View>
-            </View>
-          )}
-
-          {/* Match stats */}
-          {cStep === 'stats' && !isPrac && (
-            <View>
-              <Text style={[s.sectionTitle, { marginBottom: 4 }]}>Match stats</Text>
-              <Text style={{ color: C.muted, fontSize: 12, marginBottom: 16 }}>All optional — fill in what you remember</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-                {[
-                  ['gamesWon','Games Won'],['gamesLost','Games Lost'],['winners','Winners'],
-                  ['errors','Errors'],['breakPointsWon','Break Pts'],['netPointsWon','Net Pts'],
-                  ['aces','Aces'],['dfs','Double Faults'],
-                ].map(([k, label]) => (
-                  <View key={k} style={{ width: (SW - 64) / 2 }}>
-                    <Stepper label={label} value={form[k]} onChange={v => set(k, v)} />
+              {/* Score */}
+              <Card style={{ padding: 16 }}>
+                <SectionLabel>Score (optional)</SectionLabel>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+                  <Text style={{ width: 46 }} />
+                  <Text style={{ width: 64, textAlign: 'center', fontSize: 11, fontWeight: '700', color: C.muted }}>YOU</Text>
+                  <Text style={{ width: 14 }} />
+                  <Text style={{ width: 64, textAlign: 'center', fontSize: 11, fontWeight: '700', color: C.muted }}>OPP</Text>
+                </View>
+                {sets.map((x, i) => (
+                  <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                    <Text style={{ width: 46, fontSize: 12, fontWeight: '700', color: C.muted }}>Set {i + 1}</Text>
+                    <TextInput style={[s.input, setBox]} keyboardType="number-pad" maxLength={2} value={x.a} onChangeText={t => updateSet(i, 'a', t)} placeholder="0" placeholderTextColor={C.border} selectTextOnFocus />
+                    <Text style={{ width: 14, textAlign: 'center', fontSize: 20, color: C.muted, fontWeight: '700' }}>-</Text>
+                    <TextInput style={[s.input, setBox]} keyboardType="number-pad" maxLength={2} value={x.b} onChangeText={t => updateSet(i, 'b', t)} placeholder="0" placeholderTextColor={C.border} selectTextOnFocus />
                   </View>
                 ))}
-              </View>
-              <View style={{ marginTop: 12 }}>
-                <Stepper label="1st Serve %" value={form.firstServe} onChange={v => set('firstServe', v)} max={100} unit="%" />
-              </View>
-            </View>
-          )}
-
-          {/* Practice details */}
-          {cStep === 'pdet' && (
-            <View>
-              <Text style={[s.sectionTitle, { marginBottom: 16 }]}>Practice details</Text>
-              <View style={{ flexDirection: 'row', gap: 12, marginBottom: 14 }}>
-                <View style={{ flex: 1 }}>
-                  <Stepper label="Duration (min)" value={form.practiceDuration} onChange={v => set('practiceDuration', v)} min={5} max={300} unit=" min" />
+                <View style={{ flexDirection: 'row', gap: 16, marginTop: 2 }}>
+                  {sets.length < 5 && <TouchableOpacity onPress={() => setSets(p => [...p, { a: '', b: '' }])}><Text style={{ color: C.accent, fontWeight: '800', fontSize: 13 }}>+ Add set</Text></TouchableOpacity>}
+                  {sets.length > 1 && <TouchableOpacity onPress={() => setSets(p => p.slice(0, -1))}><Text style={{ color: C.muted, fontWeight: '700', fontSize: 13 }}>Remove set</Text></TouchableOpacity>}
                 </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.label}>Intensity</Text>
-                  <View style={{ flexDirection: 'row', gap: 6 }}>
-                    {['Low','Medium','High'].map(v => (
-                      <TouchableOpacity key={v} onPress={() => set('practiceIntensity', v)} style={{ flex:1, paddingVertical:10, borderRadius:8, alignItems:'center', borderWidth:1.5, borderColor: form.practiceIntensity===v?C.accent:C.border, backgroundColor: form.practiceIntensity===v?C.accentGlow:C.surface }}>
-                        <Text style={{ fontSize:11, fontWeight:'700', color: form.practiceIntensity===v?C.accent:C.muted }}>{v}</Text>
+              </Card>
+
+              {/* Opponent */}
+              <View>
+                <Field label="Opponent (optional)" placeholder="e.g. J. Smith" value={form.opponent} onChangeText={v => set('opponent', v)} />
+                {recentOpps.length > 0 && (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: -6 }}>
+                    {recentOpps.map(o => (
+                      <TouchableOpacity key={o} onPress={() => set('opponent', o)} style={chipBox(form.opponent === o)}>
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: form.opponent === o ? C.accent : C.muted }}>{o}</Text>
                       </TouchableOpacity>
                     ))}
                   </View>
+                )}
+              </View>
+
+              {/* Setup (prefilled from your last match) */}
+              <View>
+                <SectionLabel>Surface{lastMatch ? ' (from your last match)' : ''}</SectionLabel>
+                <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
+                  {SURFACES.map(o => <TouchableOpacity key={o.value} onPress={() => set('surface', o.value)} style={[chipBox(form.surface === o.value), { flex: 1, alignItems: 'center' }]}><Text style={{ fontSize: 13, fontWeight: '700', color: form.surface === o.value ? C.accent : C.muted }}>{o.value}</Text></TouchableOpacity>)}
+                </View>
+                <SectionLabel>Format</SectionLabel>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {MATCH_FORMATS.map(f => (
+                    <TouchableOpacity key={f.value} onPress={() => set('format', f.value)} style={chipBox(form.format === f.value)}>
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: form.format === f.value ? C.accent : C.muted }}>{f.label}</Text>
+                    </TouchableOpacity>
+                  ))}
                 </View>
               </View>
 
-              <SectionLabel>Focus Areas</SectionLabel>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
-                {PRACTICE_FOCUSES.map(f => {
-                  const sel = form.practiceFocus.includes(f.value);
-                  return (
-                    <TouchableOpacity key={f.value} onPress={() => toggleFocus(f.value)} style={{ paddingHorizontal:12, paddingVertical:6, borderRadius:8, borderWidth:1.5, borderColor: sel?C.accent:C.border, backgroundColor: sel?C.accentGlow:C.surface }}>
-                      <Text style={{ fontSize:12, fontWeight:'600', color: sel?C.accent:C.muted }}>{f.label}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
+              {/* Date */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={{ fontSize: 13, color: C.textSoft, fontWeight: '700' }}>Date: {niceDate}</Text>
+                <TouchableOpacity onPress={() => setEditDate(x => !x)}><Text style={{ color: C.accent, fontWeight: '800', fontSize: 13 }}>{editDate ? 'Done' : 'Change'}</Text></TouchableOpacity>
               </View>
+              {editDate && <Field label="Date (YYYY-MM-DD)" placeholder="2026-12-28" value={form.date} onChangeText={v => set('date', v)} />}
 
-              <Field label="Notes (optional)" placeholder="What did you work on?" value={form.practiceNotes} onChangeText={v => set('practiceNotes', v)} multiline numberOfLines={3} style={{ height: 72, textAlignVertical: 'top' }} />
-            </View>
-          )}
-
-          {/* Practice stats */}
-          {cStep === 'pstat' && (
-            <View>
-              <Text style={[s.sectionTitle, { marginBottom: 14 }]}>Practice stats</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-                {[['practiceDrillsCompleted','Drills',99],['practiceRalliesHit','Rallies',999],['practiceFirstServesMade','1st Serves Made',500],['practiceFirstServesAttempted','1st Serves Attempted',500]].map(([k,label,max]) => (
-                  <View key={k} style={{ width: (SW - 64) / 2 }}>
-                    <Stepper label={label} value={form[k]} onChange={v => set(k, v)} max={max} />
+              {/* Optional stats */}
+              <Card style={{ padding: 0, overflow: 'hidden' }}>
+                <TouchableOpacity onPress={() => setShowStats(x => !x)} style={{ padding: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 14, fontWeight: '800', color: C.ink }}>Add stats for a performance score</Text>
+                    <Text style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>Optional. Winners, errors, 1st serve %</Text>
                   </View>
-                ))}
+                  <Text style={{ fontSize: 20, fontWeight: '800', color: C.ink }}>{showStats ? '−' : '+'}</Text>
+                </TouchableOpacity>
+                {showStats && (
+                  <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+                      {[['winners', 'Winners'], ['errors', 'Errors'], ['aces', 'Aces'], ['dfs', 'Double faults']].map(([k, label]) => (
+                        <View key={k} style={{ width: (Math.min(SW, MAX_W) - 32 - 32 - 12) / 2 }}>
+                          <Stepper label={label} value={form[k]} onChange={v => setStat(k, v)} />
+                        </View>
+                      ))}
+                    </View>
+                    <View style={{ marginTop: 12 }}>
+                      <Stepper label="1st serve %" value={form.firstServe} onChange={v => setStat('firstServe', v)} max={100} unit="%" />
+                    </View>
+                    <TouchableOpacity onPress={() => setShowMore(x => !x)} style={{ marginTop: 14 }}>
+                      <Text style={{ color: C.accent, fontWeight: '800', fontSize: 13 }}>{showMore ? 'Hide extra stats' : 'More stats (break points, net points, UTR)'}</Text>
+                    </TouchableOpacity>
+                    {showMore && (
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 12 }}>
+                        {[['breakPointsWon', 'Break pts won'], ['netPointsWon', 'Net pts won']].map(([k, label]) => (
+                          <View key={k} style={{ width: (Math.min(SW, MAX_W) - 32 - 32 - 12) / 2 }}>
+                            <Stepper label={label} value={form[k]} onChange={v => set(k, v)} />
+                          </View>
+                        ))}
+                        <View style={{ width: '100%' }}><Field label="Opp. UTR (optional)" placeholder="e.g. 8.5" value={form.utr} onChangeText={v => set('utr', v)} keyboardType="decimal-pad" /></View>
+                      </View>
+                    )}
+                  </View>
+                )}
+              </Card>
+            </>
+          ) : (
+            <>
+              <View>
+                <SectionLabel>How long?{lastPrac ? ' (from your last practice)' : ''}</SectionLabel>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                  {[30, 45, 60, 90, 120].map(v => (
+                    <TouchableOpacity key={v} onPress={() => set('practiceDuration', v)} style={chipBox(form.practiceDuration === v)}>
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: form.practiceDuration === v ? C.accent : C.muted }}>{v} min</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <Stepper label="Or type it" value={form.practiceDuration} onChange={v => set('practiceDuration', v)} min={1} max={300} unit=" min" />
               </View>
-            </View>
+
+              <View>
+                <SectionLabel>Intensity</SectionLabel>
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  {['Low', 'Medium', 'High'].map(v => (
+                    <TouchableOpacity key={v} onPress={() => set('practiceIntensity', v)} style={[chipBox(form.practiceIntensity === v), { flex: 1, alignItems: 'center' }]}>
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: form.practiceIntensity === v ? C.accent : C.muted }}>{v}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              <View>
+                <SectionLabel>Focus areas</SectionLabel>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {PRACTICE_FOCUSES.map(f => {
+                    const sel = form.practiceFocus.includes(f.value);
+                    return (
+                      <TouchableOpacity key={f.value} onPress={() => toggleFocus(f.value)} style={chipBox(sel)}>
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: sel ? C.accent : C.muted }}>{f.label}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <Card style={{ padding: 0, overflow: 'hidden' }}>
+                <TouchableOpacity onPress={() => setShowMore(x => !x)} style={{ padding: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 14, fontWeight: '800', color: C.ink }}>Add details</Text>
+                    <Text style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>Optional. Drills, rallies, serves, notes</Text>
+                  </View>
+                  <Text style={{ fontSize: 20, fontWeight: '800', color: C.ink }}>{showMore ? '−' : '+'}</Text>
+                </TouchableOpacity>
+                {showMore && (
+                  <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+                      {[['practiceDrillsCompleted', 'Drills', 99], ['practiceRalliesHit', 'Rallies', 999], ['practiceFirstServesMade', '1st serves made', 500], ['practiceFirstServesAttempted', '1st serves tried', 500]].map(([k, label, max]) => (
+                        <View key={k} style={{ width: (Math.min(SW, MAX_W) - 32 - 32 - 12) / 2 }}>
+                          <Stepper label={label} value={form[k]} onChange={v => set(k, v)} max={max} />
+                        </View>
+                      ))}
+                    </View>
+                    <View style={{ marginTop: 12 }}>
+                      <Field label="Notes" placeholder="What did you work on?" value={form.practiceNotes} onChangeText={v => set('practiceNotes', v)} multiline numberOfLines={3} style={{ height: 72, textAlignVertical: 'top' }} />
+                    </View>
+                  </View>
+                )}
+              </Card>
+            </>
           )}
 
           {/* Mood */}
-          {cStep === 'mood' && (
-            <View>
-              <Text style={[s.sectionTitle, { marginBottom: 16 }]}>How did you feel?</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 24 }}>
-                {[['🔥 Great','Great'],['😊 Good','Good'],['😐 Okay','Okay'],['😴 Tired','Tired'],['😤 Poor','Poor']].map(([label, v]) => (
-                  <Chip key={v} label={label} selected={form.mood === v} onPress={() => set('mood', v)} />
-                ))}
-              </View>
-
-              {/* Summary card */}
-              <Card style={{ padding: 16, backgroundColor: C.surface }}>
-                <SectionLabel>Session Summary</SectionLabel>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
-                  {isPrac ? (
-                    <>
-                      <View><Text style={{ fontSize: 10, color: C.muted }}>Type</Text><Text style={{ color: C.purple, fontWeight: '700' }}>Practice</Text></View>
-                      <View><Text style={{ fontSize: 10, color: C.muted }}>Duration</Text><Text style={{ color: C.text, fontWeight: '700' }}>{form.practiceDuration}min</Text></View>
-                      <View><Text style={{ fontSize: 10, color: C.muted }}>Intensity</Text><Text style={{ color: C.text, fontWeight: '700' }}>{form.practiceIntensity}</Text></View>
-                    </>
-                  ) : (
-                    <>
-                      <View><Text style={{ fontSize: 10, color: C.muted }}>Result</Text><Text style={{ color: form.result === 'W' ? C.accent : C.danger, fontWeight: '700' }}>{form.result === 'W' ? 'Win' : 'Loss'}</Text></View>
-                      {form.opponent && <View><Text style={{ fontSize: 10, color: C.muted }}>vs</Text><Text style={{ color: C.text, fontWeight: '700' }}>{form.opponent}</Text></View>}
-                      {form.score && <View><Text style={{ fontSize: 10, color: C.muted }}>Score</Text><Text style={{ color: C.text, fontWeight: '700' }}>{form.score}</Text></View>}
-                    </>
-                  )}
-                </View>
-              </Card>
+          <View>
+            <SectionLabel>How did you feel?</SectionLabel>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {[['Great', 'Great'], ['Good', 'Good'], ['Okay', 'Okay'], ['Tired', 'Tired'], ['Poor', 'Poor']].map(([label, v]) => (
+                <TouchableOpacity key={v} onPress={() => set('mood', v)} style={chipBox(form.mood === v)}>
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: form.mood === v ? C.accent : C.muted }}>{label}</Text>
+                </TouchableOpacity>
+              ))}
             </View>
-          )}
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {/* Nav buttons */}
-      <View style={{ position:'absolute', bottom:0, left:0, right:0, padding:16, backgroundColor: C.bg, borderTopWidth:1, borderTopColor:C.border, flexDirection:'row', gap:10 }}>
-        {step > 0 && <Btn label="← Back" onPress={() => setStep(p => p - 1)} variant="secondary" style={{ flex: 1 }} />}
-        {step < steps.length - 1
-          ? <Btn label="Continue →" onPress={() => setStep(p => p + 1)} style={{ flex: 2 }} />
-          : <Btn label={isPrac ? 'Save Practice ✓' : 'Save Match ✓'} onPress={save} style={{ flex: 2 }} />
-        }
+      {/* Save */}
+      <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: 16, paddingBottom: 20, backgroundColor: C.bg }}>
+        {!canSave && <Text style={{ textAlign: 'center', fontSize: 12, color: C.muted, fontWeight: '700', marginBottom: 8 }}>Pick Win or Loss to save</Text>}
+        <Btn label={isPrac ? 'Save practice' : 'Save match'} onPress={save} disabled={!canSave} />
       </View>
     </View>
+  );
+}
+
+/** Shown right after saving: what changed because of this session */
+function SavedScreen({ entry, before, goal, onDone, onCoach }) {
+  const isPrac = entry.sessionType === 'practice';
+  const pop = useRef(new Animated.Value(0)).current;
+  useEffect(() => { Animated.spring(pop, { toValue: 1, friction: 5, useNativeDriver: true }).start(); }, [pop]);
+
+  const sumUp = list => {
+    const ms = list.filter(m => m.sessionType !== 'practice');
+    const st = ms.filter(m => m.perfScore != null);
+    const w  = ms.filter(m => m.result === 'W').length;
+    return {
+      n: ms.length, rate: ms.length ? Math.round((w / ms.length) * 100) : null,
+      fs: st.length ? statAvg(st, 'firstServe') : null,
+      best: st.length ? Math.max(...st.map(m => m.perfScore)) : null,
+    };
+  };
+  const b = sumUp(before), a = sumUp([entry, ...before]);
+  const gB = goalStats(before, goal), gA = goalStats([entry, ...before], goal);
+  const sl = entry.perfScore != null ? scoreLabel(entry.perfScore) : null;
+
+  const items = [];
+  if (!isPrac) {
+    if (b.n > 0 && a.rate !== b.rate) items.push({ up: a.rate > b.rate, title: 'Win rate', text: `${b.rate}% to ${a.rate}%` });
+    if (b.fs != null && entry.perfScore != null) {
+      const d = Math.round(a.fs - b.fs);
+      if (d !== 0) items.push({ up: d > 0, title: '1st serve average', text: `${Math.round(b.fs)}% to ${Math.round(a.fs)}%` });
+    }
+    if (entry.perfScore != null && b.best != null && entry.perfScore > b.best) items.push({ up: true, title: 'New personal best', text: `Score ${entry.perfScore}, up from ${b.best}` });
+  }
+  const goalHitNow = gA.thisWeek >= goal && gB.thisWeek < goal;
+  items.push({ up: goalHitNow || undefined, title: goalHitNow ? 'Weekly goal hit' : 'This week', text: goalHitNow ? `${gA.thisWeek} of ${goal} sessions done` : `${gA.thisWeek} of ${goal} sessions` });
+  if (gA.streak > 0) items.push({ up: gA.streak > gB.streak || undefined, title: 'Goal streak', text: `${gA.streak} week${gA.streak === 1 ? '' : 's'} in a row` });
+
+  const first = before.length === 0;
+  const headline = first ? 'First one logged!' : isPrac ? 'Practice logged' : entry.result === 'W' ? 'Win logged' : 'Loss logged';
+  const sub = isPrac ? `${entry.practiceDuration} min · ${entry.practiceIntensity}` : [entry.opponent ? `vs ${entry.opponent}` : null, entry.score || null].filter(Boolean).join(' · ');
+
+  return (
+    <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 16, paddingBottom: 28 }}>
+      <Animated.View style={{ transform: [{ scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) }], opacity: pop }}>
+        <View style={{ backgroundColor: C.accent, borderRadius: 28, borderWidth: 2, borderColor: C.ink, paddingVertical: 28, paddingHorizontal: 20, alignItems: 'center', overflow: 'hidden', marginTop: 10 }}>
+          <CourtLines />
+          <BallMark size={44} />
+          <Text style={{ fontSize: 32, fontWeight: '700', color: '#FFFFFF', fontFamily: HEAD, letterSpacing: -1, marginTop: 8 }}>{headline}</Text>
+          {sub ? <Text style={{ fontSize: 14, color: '#DCE8FA', marginTop: 4, fontWeight: '600' }}>{sub}</Text> : null}
+          {sl && (
+            <View style={{ marginTop: 14, backgroundColor: C.ink, borderRadius: 18, paddingVertical: 8, paddingHorizontal: 18, alignItems: 'center' }}>
+              <Text style={{ fontSize: 30, fontWeight: '700', color: C.ball, fontFamily: HEAD }}>{entry.perfScore}<Text style={{ fontSize: 14, color: '#DCE8FA' }}>/100</Text></Text>
+              <Text style={{ fontSize: 11, fontWeight: '800', color: '#FFFFFF', letterSpacing: 1, textTransform: 'uppercase' }}>{sl.label}</Text>
+            </View>
+          )}
+        </View>
+      </Animated.View>
+
+      <View style={{ gap: 10, marginTop: 16 }}>
+        {items.map((it, i) => (
+          <Card key={i} style={{ padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 20 }}>
+            <View style={{ width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: it.up === true ? C.ball : it.up === false ? 'rgba(198,40,40,0.10)' : '#E6EDF6', borderWidth: 2, borderColor: C.ink }}>
+              <Text style={{ fontSize: 15, fontWeight: '800', color: it.up === false ? C.danger : C.ink }}>{it.up === true ? '▲' : it.up === false ? '▼' : '•'}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 12, color: C.muted, fontWeight: '700' }}>{it.title}</Text>
+              <Text style={{ fontSize: 16, color: C.ink, fontWeight: '800', fontFamily: HEAD }}>{it.text}</Text>
+            </View>
+          </Card>
+        ))}
+        {!isPrac && entry.perfScore == null && (
+          <Text style={{ fontSize: 12, color: C.muted, lineHeight: 18, textAlign: 'center', paddingHorizontal: 12 }}>
+            Tip: add winners, errors and 1st serve % next time to unlock a performance score and your trend line.
+          </Text>
+        )}
+        {first && <Text style={{ fontSize: 12, color: C.muted, lineHeight: 18, textAlign: 'center', paddingHorizontal: 12 }}>Log two more matches and your trend and skill chart will appear.</Text>}
+      </View>
+
+      <View style={{ gap: 10, marginTop: 20 }}>
+        <Btn label="Done" onPress={onDone} />
+        {!isPrac && <Btn label="Get coach feedback" onPress={onCoach} variant="secondary" />}
+      </View>
+    </ScrollView>
   );
 }
 
@@ -1246,7 +1406,7 @@ async function shareStatsImage(name, stat) {
   g.fillStyle = '#E4F84A'; g.font = `700 48px ${F}`; g.fillText(`WIN RATE  ·  ${stat.wins}W - ${stat.losses}L`, W / 2, 790);
 
   const boxes = [
-    { l: '1ST SERVE', v: `${stat.fs}%`, c: '#B45309' },
+    { l: '1ST SERVE', v: stat.fs === '-' ? '-' : `${stat.fs}%`, c: '#B45309' },
     { l: 'AVG WINNERS', v: String(stat.w), c: '#1D56B0' },
     { l: 'AVG ERRORS', v: String(stat.e), c: '#C62828' },
     { l: 'AVG SCORE', v: stat.score != null ? String(stat.score) : '-', c: '#0F1B2D' },
@@ -1302,10 +1462,11 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
   const matchOnly = matches.filter(m => m.sessionType !== 'practice');
   const wins      = matchOnly.filter(m => m.result === 'W').length;
   const losses    = matchOnly.length - wins;
-  const avg = k   => matchOnly.length ? matchOnly.reduce((s, m) => s + (m[k] || 0), 0) / matchOnly.length : 0;
+  const avg = k   => statAvg(matchOnly, k);
   const aFS = avg('firstServe'), aAce = avg('aces'), aW = avg('winners'), aE = avg('errors');
+  const statM = matchOnly.filter(m => m.perfScore != null);
 
-  const radar = matchOnly.length ? {
+  const radar = (matchOnly.length && statM.length) ? {
     Serve:       Math.min(100, aFS + 5),
     Aggression:  Math.min(100, Math.round((aW  / 35) * 100)),
     Consistency: Math.min(100, 100 - Math.round((aE / 35) * 100)),
@@ -1333,7 +1494,7 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
     try {
       const r = await shareStatsImage(user.name, {
         winRate: Math.round((wins / matchOnly.length) * 100), wins, losses,
-        fs: aFS.toFixed(0), w: aW.toFixed(0), e: aE.toFixed(0), score: avgScore, trend,
+        fs: statM.length ? aFS.toFixed(0) : '-', w: statM.length ? aW.toFixed(0) : '-', e: statM.length ? aE.toFixed(0) : '-', score: avgScore, trend,
       });
       setShareMsg(r === 'downloaded' ? 'Saved as aceme-stats.png. Post it anywhere!' : '');
     } catch (e) { setShareMsg(e.message || 'Could not make the image.'); }
@@ -1372,8 +1533,8 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
         <>
           {/* Stat trio */}
           <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
-            <View style={{ flex: 1 }}><StatCard label="1st serve" value={`${aFS.toFixed(0)}%`} color={C.ink} /></View>
-            <View style={{ flex: 1 }}><StatCard label="Winners" value={aW.toFixed(0)} sub={`${aE.toFixed(0)} avg errors`} color={C.ink} /></View>
+            <View style={{ flex: 1 }}><StatCard label="1st serve" value={statM.length ? `${aFS.toFixed(0)}%` : '-'} color={C.ink} /></View>
+            <View style={{ flex: 1 }}><StatCard label="Winners" value={statM.length ? aW.toFixed(0) : '-'} sub={statM.length ? `${aE.toFixed(0)} avg errors` : 'Add stats'} color={C.ink} /></View>
             <View style={{ flex: 1 }}><StatCard label="Avg score" value={avgScore !== null ? String(avgScore) : '-'} sub={avgSL ? avgSL.label : 'Add stats'} color={C.ink} /></View>
           </View>
 
@@ -1417,7 +1578,7 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
           )}
 
           {/* Performance bars */}
-          <Card style={{ padding: 18, marginBottom: 14 }}>
+          {statM.length > 0 && <Card style={{ padding: 18, marginBottom: 14 }}>
             <SectionLabel>Performance Overview</SectionLabel>
             {[{ label:'1st Serve %',val:aFS,max:100,color:C.warn },{ label:'Avg Winners',val:aW,max:40,color:C.accent },{ label:'Avg Errors',val:aE,max:40,color:C.danger }].map(bar => (
               <View key={bar.label} style={{ marginBottom: 12 }}>
@@ -1428,7 +1589,7 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
                 <Bar value={bar.val} max={bar.max} color={bar.color} />
               </View>
             ))}
-          </Card>
+          </Card>}
 
           {/* Recent form */}
           <Card style={{ padding: 18, marginBottom: 14 }}>
@@ -1492,7 +1653,7 @@ function HistoryScreen({ matches, onLog }) {
                 {/* Info */}
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 13, fontWeight: '700', color: C.text, marginBottom: 2 }}>
-                    {isPrac ? `Practice · ${m.practiceIntensity}` : `vs ${m.opponent}`}
+                    {isPrac ? `Practice · ${m.practiceIntensity}` : (m.opponent ? `vs ${m.opponent}` : 'Match')}
                   </Text>
                   <Text style={{ fontSize: 11, color: C.muted }}>
                     {m.date} · {m.mood}
@@ -1511,7 +1672,7 @@ function HistoryScreen({ matches, onLog }) {
                           <Text style={{ fontSize: 9, color: C.muted, fontWeight: '600' }}>{l}</Text>
                         </View>
                       ))
-                    : [['W', m.winners, C.accentSoft], ['E', m.errors, C.danger]].map(([l, v, c]) => (
+                    : (m.perfScore == null ? [] : [['W', m.winners, C.accentSoft], ['E', m.errors, C.danger]]).map(([l, v, c]) => (
                         <View key={l} style={{ alignItems: 'center' }}>
                           <Text style={{ fontWeight: '800', fontSize: 15, color: c, fontVariant: ['tabular-nums'] }}>{v}</Text>
                           <Text style={{ fontSize: 9, color: C.muted, fontWeight: '600' }}>{l}</Text>
@@ -1537,12 +1698,13 @@ function CoachScreen({ user, matches, isDemo, reports = [], onSaveReport }) {
   const matchOnly = matches.filter(m => m.sessionType !== 'practice');
   const wins      = matchOnly.filter(m => m.result === 'W').length;
   const losses    = matchOnly.length - wins;
-  const avg = k   => matchOnly.length ? matchOnly.reduce((s, m) => s + (m[k] || 0), 0) / matchOnly.length : 0;
+  const avg = k   => statAvg(matchOnly, k);
   const aFS = avg('firstServe'), aW = avg('winners'), aE = avg('errors');
+  const hasStat = matchOnly.some(m => m.perfScore != null);
 
   const summary = matches.map(m => {
     if (m.sessionType === 'practice') return `${m.date}: PRACTICE ${m.practiceDuration}min ${m.practiceIntensity} Focus:${m.practiceFocus?.join(',')||'general'}`;
-    return `${m.date}: vs ${m.opponent} ${m.result} ${m.score} W:${m.winners} E:${m.errors} 1st:${m.firstServe}%`;
+    return `${m.date}: vs ${m.opponent || 'opponent'} ${m.result} ${m.score || ''}${m.perfScore != null ? ` W:${m.winners} E:${m.errors} 1st:${m.firstServe}%` : ''}`;
   }).join('\n');
 
   async function analyze() {
@@ -1551,7 +1713,7 @@ function CoachScreen({ user, matches, isDemo, reports = [], onSaveReport }) {
     try {
       const text = await callAI(
         'You are a straight-talking tennis coach. Every bullet under 18 words.',
-        [{ role: 'user', content: `Sessions:\n${summary}\n\nStats: ${wins}W/${losses}L, 1st:${aFS.toFixed(0)}%, W:${aW.toFixed(0)}, E:${aE.toFixed(0)}\n\n**Insights**\n- [3 data-backed insights]\n\n**Key Weakness**\n- [biggest problem]\n\n**Training Drills**\n- [3 drills with reps]` }],
+        [{ role: 'user', content: `Sessions:\n${summary}\n\nStats: ${wins}W/${losses}L${hasStat ? `, 1st:${aFS.toFixed(0)}%, W:${aW.toFixed(0)}, E:${aE.toFixed(0)}` : ''}\n\n**Insights**\n- [3 data-backed insights]\n\n**Key Weakness**\n- [biggest problem]\n\n**Training Drills**\n- [3 drills with reps]` }],
       );
       const id = String(Date.now());
       onSaveReport && onSaveReport({ id, at: new Date().toISOString(), text, meta: `${wins}W · ${losses}L` });
@@ -1671,8 +1833,9 @@ function ChatScreen({ user, matches, isDemo, savedChats, onSaveChats }) {
 
   const matchOnly = matches.filter(m => m.sessionType !== 'practice');
   const wins = matchOnly.filter(m => m.result === 'W').length;
-  const avg = k => matchOnly.length ? matchOnly.reduce((s, m) => s + (m[k] || 0), 0) / matchOnly.length : 0;
-  const sl = matchOnly.length ? `${wins}W/${matchOnly.length - wins}L, 1st:${avg('firstServe').toFixed(0)}%, W:${avg('winners').toFixed(0)}, E:${avg('errors').toFixed(0)}` : 'No matches yet';
+  const avg = k => statAvg(matchOnly, k);
+  const hasStat = matchOnly.some(m => m.perfScore != null);
+  const sl = matchOnly.length ? `${wins}W/${matchOnly.length - wins}L${hasStat ? `, 1st:${avg('firstServe').toFixed(0)}%, W:${avg('winners').toFixed(0)}, E:${avg('errors').toFixed(0)}` : ''}` : 'No matches yet';
   const hist = matches.length ? `Sessions: ${matches.slice(0,5).map(m=>m.sessionType==='practice'?`Practice ${m.practiceDuration}min`:`vs ${m.opponent} ${m.result}`).join(', ')}` : '';
 
   async function send(override) {
@@ -1936,6 +2099,7 @@ function AppInner() {
   const [profile, setProfile]   = useState({});
   const profileRef = useRef({});
   profileRef.current = profile;
+  const [saved, setSaved]       = useState(null); // { entry, before } after logging
   const [authNote, setAuthNote]  = useState(null); // { mode, err } shown on the auth screen
   const recoveryRef = useRef(RECOVERY_IN_URL);
 
@@ -2051,8 +2215,9 @@ function AppInner() {
   }
 
   function addMatch(data) {
+    setSaved({ entry: data, before: matches });
     setMatches(prev => [data, ...prev]);
-    setScreen('app'); setTab('dashboard');
+    setScreen('saved'); setTab('dashboard');
   }
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -2107,7 +2272,20 @@ function AppInner() {
     <SafeAreaProvider>
       <SafeAreaView style={[s.fill, { backgroundColor: C.bg }]}>
         <StatusBar style="dark" />
-        <LogScreen onSave={addMatch} onCancel={() => setScreen('app')} />
+        <LogScreen matches={matches} onSave={addMatch} onCancel={() => setScreen('app')} />
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+
+  if (screen === 'saved' && saved) return (
+    <SafeAreaProvider>
+      <SafeAreaView style={[s.fill, { backgroundColor: C.bg }]}>
+        <StatusBar style="dark" />
+        <SavedScreen
+          entry={saved.entry} before={saved.before} goal={profile.weeklyGoal || 3}
+          onDone={() => { setScreen('app'); setTab('dashboard'); }}
+          onCoach={() => { setScreen('app'); setTab('coach'); }}
+        />
       </SafeAreaView>
     </SafeAreaProvider>
   );
