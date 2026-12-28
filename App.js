@@ -21,7 +21,7 @@ import {
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
-import Svg, { Polygon, Polyline, Line, Circle, Text as SvgText } from 'react-native-svg';
+import Svg, { Polygon, Polyline, Line, Circle, Path, Text as SvgText } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 
@@ -49,12 +49,16 @@ const supabase = USE_SUPABASE
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
 const C = {
-  bg:         '#080c08', surface:    '#0f140f', card:    '#131a13',
-  border:     '#1c2b1c', borderHi:   '#2a402a',
-  accent:     '#6dff4a', accentSoft: '#4db82e', accentGlow: 'rgba(109,255,74,0.12)',
-  text:       '#dff0df', textSoft:   '#a8c4a8', muted:   '#5a7a5a',
-  danger:     '#ff5f5f', warn:       '#ffbc4f', info:    '#4faaff', purple: '#b46fff',
+  bg:         '#EDF2F7', surface:    '#FFFFFF', card:    '#FFFFFF',
+  border:     '#CBD6E4', borderHi:   '#0F1B2D', inputBorder: '#7F93AF',
+  ink:        '#0F1B2D',
+  accent:     '#1D56B0', accentSoft: '#2F6FD0', accentGlow: 'rgba(29,86,176,0.10)',
+  ball:       '#E4F84A',
+  text:       '#0F1B2D', textSoft:   '#2C3E57', muted:   '#4A5B73',
+  danger:     '#C62828', warn:       '#B45309', info:    '#0E7490', purple: '#6D28D9',
 };
+// Headline font (loaded on web in App below)
+const HEAD = Platform.OS === 'web' ? "'Space Grotesk', system-ui, sans-serif" : undefined;
 
 // Cap width so desktop browsers show a centred phone-sized column
 const MAX_W = 480;
@@ -309,6 +313,28 @@ const DEMO_CHAT = {
 - Create a free account and ask your coach anything about your real game.`,
 };
 
+
+/** Tennis ball logo mark */
+function BallMark({ size = 32 }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 32 32">
+      <Circle cx="16" cy="16" r="14" fill={C.ball} stroke={C.ink} strokeWidth="2" />
+      <Path d="M5.5 9.5c6 3.2 6 9.8 0 13" stroke={C.ink} strokeWidth="2" fill="none" strokeLinecap="round" />
+      <Path d="M26.5 9.5c-6 3.2-6 9.8 0 13" stroke={C.ink} strokeWidth="2" fill="none" strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+/** Court-line decoration for blue hero panels */
+function CourtLines({ inset = 12 }) {
+  return (
+    <>
+      <View pointerEvents="none" style={{ position: 'absolute', left: inset, right: inset, top: inset, bottom: inset, borderWidth: 2, borderColor: 'rgba(255,255,255,0.28)', borderRadius: 10 }} />
+      <View pointerEvents="none" style={{ position: 'absolute', left: '50%', top: inset, bottom: inset, width: 2, marginLeft: -1, backgroundColor: 'rgba(255,255,255,0.28)' }} />
+    </>
+  );
+}
+
 // ─── Reusable UI components ───────────────────────────────────────────────────
 
 /** Tappable pill chip */
@@ -375,7 +401,7 @@ function RadarChart({ data, size = Math.min(SW - 80, 240) }) {
   const n     = keys.length;
   const cx    = size / 2;
   const cy    = size / 2;
-  const r     = size * 0.37;
+  const r     = size * 0.31;
   const ang   = i => (i * 2 * Math.PI) / n - Math.PI / 2;
   const pt    = (i, p) => [cx + r * p * Math.cos(ang(i)), cy + r * p * Math.sin(ang(i))];
   const poly  = keys.map((k, i) => pt(i, data[k] / 100));
@@ -396,7 +422,7 @@ function RadarChart({ data, size = Math.min(SW - 80, 240) }) {
       })}
       <Polygon
         points={poly.map(p => p.join(',')).join(' ')}
-        fill="rgba(109,255,74,0.1)" stroke={C.accent} strokeWidth="2"
+        fill="rgba(29,86,176,0.14)" stroke={C.accent} strokeWidth="2.5"
       />
       {poly.map(([x, y], i) => <Circle key={i} cx={x} cy={y} r="4" fill={C.accent} />)}
       {keys.map((k, i) => {
@@ -501,16 +527,38 @@ const TABS = [
   { id: 'chat',      label: 'Chat',    icon: '◎' },
 ];
 
+function TabIcon({ id, color }) {
+  const d = {
+    dashboard: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
+    history:   'M4 6h16M4 12h16M4 18h10',
+    coach:     'M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z',
+    chat:      'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z',
+  }[id];
+  return (
+    <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
+      <Path d={d} stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
 function TabBar({ active, onSelect }) {
   const insets = useSafeAreaInsets();
   return (
-    <View style={[s.tabBar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-      {TABS.map(t => (
-        <TouchableOpacity key={t.id} style={s.tabItem} onPress={() => onSelect(t.id)}>
-          <Text style={[s.tabIcon, active === t.id && { color: C.accent }]}>{t.icon}</Text>
-          <Text style={[s.tabLabel, active === t.id && { color: C.accent }]}>{t.label}</Text>
-        </TouchableOpacity>
-      ))}
+    <View style={[s.tabBar, { marginBottom: Math.max(insets.bottom, 12) }]}>
+      {TABS.map(t => {
+        const on = active === t.id;
+        return (
+          <TouchableOpacity
+            key={t.id}
+            accessibilityLabel={t.label}
+            style={[s.tabItem, on && { backgroundColor: C.ball }]}
+            onPress={() => onSelect(t.id)}
+          >
+            <TabIcon id={t.id} color={on ? C.ink : '#D5DEEA'} />
+            {on && <Text style={s.tabLabel}>{t.label}</Text>}
+          </TouchableOpacity>
+        );
+      })}
     </View>
   );
 }
@@ -530,73 +578,66 @@ function LandingScreen({ onGetStarted, onDemo }) {
   const { height } = useWindowDimensions();
   const compact = height < 760;
   const features = [
-    { icon: '⚡', label: 'Match Tracking',    desc: 'Log every match in seconds.' },
-    { icon: '📊', label: 'Performance Stats', desc: 'Visual dashboards & skill radar.' },
-    { icon: '🤖', label: 'AI Coaching',       desc: 'Two coaches analyze your game.' },
-    { icon: '💬', label: 'Ask Coach',         desc: 'Chat anytime for drills & tips.' },
+    { label: 'Match Tracking',    desc: 'Log every match in seconds.' },
+    { label: 'Performance Stats', desc: 'Visual dashboards & skill radar.' },
+    { label: 'AI Coaching',       desc: 'Two coaches analyze your game.' },
+    { label: 'Ask Coach',         desc: 'Chat anytime for drills & tips.' },
   ];
   return (
-    <LinearGradient colors={[C.bg, C.surface, C.bg]} style={s.fill}>
-      <ScrollView
-        contentContainerStyle={{
-          flexGrow: 1, justifyContent: 'space-evenly', alignItems: 'center',
-          paddingHorizontal: 20, paddingTop: compact ? 10 : 24, paddingBottom: 14,
-        }}
-      >
-        {/* Brand */}
-        <View style={{ alignItems: 'center' }}>
-          <Text style={{ fontSize: compact ? 38 : 48, marginBottom: 4 }}>🎾</Text>
-          <Text style={[s.brandText, { fontSize: compact ? 34 : 42, marginBottom: 4 }]}>AceME</Text>
-          <View style={s.betaBadge}>
-            <Text style={{ fontSize: 10, color: C.accent, fontWeight: '700', letterSpacing: 1 }}>BETA</Text>
+    <View style={s.fill}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
+        {/* Blue court hero */}
+        <View style={{ backgroundColor: C.accent, borderBottomLeftRadius: 36, borderBottomRightRadius: 36, paddingHorizontal: 24, paddingTop: compact ? 22 : 40, paddingBottom: compact ? 24 : 36, alignItems: 'center', overflow: 'hidden' }}>
+          <CourtLines inset={10} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+            <BallMark size={compact ? 36 : 44} />
+            <Text style={[s.brandText, { fontSize: compact ? 36 : 44, color: '#FFFFFF' }]}>AceME</Text>
           </View>
-        </View>
-
-        {/* Tagline */}
-        <View style={{ alignItems: 'center' }}>
-          <Text style={{ fontSize: compact ? 20 : 22, fontWeight: '700', color: C.text, textAlign: 'center', marginBottom: 8, lineHeight: compact ? 27 : 30 }}>
+          <View style={[s.betaBadge, { marginBottom: compact ? 12 : 18 }]}>
+            <Text style={{ fontSize: 10, color: C.ink, fontWeight: '800', letterSpacing: 1 }}>BETA</Text>
+          </View>
+          <Text style={{ fontSize: compact ? 22 : 26, fontWeight: '700', color: '#FFFFFF', textAlign: 'center', lineHeight: compact ? 28 : 32, fontFamily: HEAD, letterSpacing: -0.5 }}>
             Stop Losing{'\n'}
-            <Text style={{ color: C.accent }}>The Same Way Twice</Text>
+            <Text style={{ color: C.ball }}>The Same Way Twice</Text>
           </Text>
-          <Text style={{ fontSize: 14, color: C.muted, textAlign: 'center', lineHeight: 21, maxWidth: 300 }}>
+          <Text style={{ fontSize: 14, color: '#DCE8FA', textAlign: 'center', lineHeight: 21, maxWidth: 300, marginTop: 8 }}>
             Track matches, spot patterns, and get AI coaching, so you know exactly what to fix.
           </Text>
         </View>
 
-        {/* CTAs */}
-        <View style={{ width: '100%' }}>
-          <Btn label="Start Tracking Free →" onPress={onGetStarted} style={{ width: '100%', marginBottom: 10 }} />
-          <Btn label="Explore Demo First" onPress={onDemo} variant="secondary" style={{ width: '100%' }} />
-        </View>
+        <View style={{ flex: 1, justifyContent: 'space-evenly', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 14, gap: compact ? 12 : 18 }}>
+          {/* CTAs */}
+          <View>
+            <Btn label="Start Tracking Free →" onPress={onGetStarted} style={{ width: '100%', marginBottom: 10 }} />
+            <Btn label="Explore Demo First" onPress={onDemo} variant="secondary" style={{ width: '100%' }} />
+          </View>
 
-        {/* Stats strip */}
-        <Card style={{ flexDirection: 'row', padding: 0, overflow: 'hidden', width: '100%' }}>
-          {[{ num: '30s', label: 'to log' }, { num: '2', label: 'coaches' }, { num: '6', label: 'skills' }, { num: '0', label: 'cost' }].map((stat, i) => (
-            <View key={stat.label} style={{ flex: 1, alignItems: 'center', padding: compact ? 9 : 12, borderRightWidth: i < 3 ? 1 : 0, borderRightColor: C.border }}>
-              <Text style={{ fontWeight: '800', fontSize: 20, color: C.accent, fontVariant: ['tabular-nums'] }}>{stat.num}</Text>
-              <Text style={{ fontSize: 10, color: C.muted, marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.5 }}>{stat.label}</Text>
-            </View>
-          ))}
-        </Card>
-
-        {/* Feature grid */}
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, width: '100%' }}>
-          {features.map(f => (
-            <Card key={f.label} style={{ width: (SW - 48) / 2, padding: compact ? 10 : 14 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Text style={{ fontSize: 20 }}>{f.icon}</Text>
-                <Text style={{ fontSize: 13, fontWeight: '700', color: C.text, flex: 1 }}>{f.label}</Text>
+          {/* Stats strip */}
+          <Card style={{ flexDirection: 'row', padding: 0, overflow: 'hidden' }}>
+            {[{ num: '30s', label: 'to log' }, { num: '2', label: 'coaches' }, { num: '6', label: 'skills' }, { num: '0', label: 'cost' }].map((stat, i) => (
+              <View key={stat.label} style={{ flex: 1, alignItems: 'center', padding: compact ? 8 : 12, borderRightWidth: i < 3 ? 2 : 0, borderRightColor: C.ink }}>
+                <Text style={{ fontWeight: '700', fontSize: 20, color: C.accent, fontVariant: ['tabular-nums'], fontFamily: HEAD }}>{stat.num}</Text>
+                <Text style={{ fontSize: 10, color: C.muted, marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: '700' }}>{stat.label}</Text>
               </View>
-              {!compact && <Text style={{ fontSize: 11, color: C.muted, lineHeight: 16, marginTop: 6 }}>{f.desc}</Text>}
-            </Card>
-          ))}
-        </View>
+            ))}
+          </Card>
 
-        <Text style={{ fontSize: 11, color: C.muted }}>
-          {USE_SUPABASE ? '🔒 Your data syncs to your account' : '🔒 Data stays on this device'} · 🆓 Always free
-        </Text>
+          {/* Feature grid */}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {features.map(f => (
+              <Card key={f.label} style={{ width: (Math.min(SW, MAX_W) - 48) / 2, padding: compact ? 10 : 14, borderRadius: 18 }}>
+                <Text style={{ fontSize: 13, fontWeight: '800', color: C.ink }}>{f.label}</Text>
+                {!compact && <Text style={{ fontSize: 11, color: C.muted, lineHeight: 16, marginTop: 4 }}>{f.desc}</Text>}
+              </Card>
+            ))}
+          </View>
+
+          <Text style={{ fontSize: 11, color: C.muted, textAlign: 'center', fontWeight: '600' }}>
+            {USE_SUPABASE ? 'Your data syncs to your account' : 'Data stays on this device'} · Always free
+          </Text>
+        </View>
       </ScrollView>
-    </LinearGradient>
+    </View>
   );
 }
 
@@ -655,8 +696,8 @@ function AuthScreen({ onAuth, onBack, initialMode, initialErr }) {
 
         {/* Brand */}
         <View style={{ alignItems: 'center', marginBottom: compact ? 14 : 28 }}>
-          <Text style={{ fontSize: compact ? 32 : 40, marginBottom: 4 }}>🎾</Text>
-          <Text style={[s.brandText, { fontSize: compact ? 28 : 32 }]}>AceME</Text>
+          <BallMark size={compact ? 40 : 52} />
+          <Text style={[s.brandText, { fontSize: compact ? 30 : 34, marginTop: 6 }]}>AceME</Text>
           <Text style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>Tennis Performance Tracker</Text>
         </View>
 
@@ -669,7 +710,7 @@ function AuthScreen({ onAuth, onBack, initialMode, initialErr }) {
           <View style={s.modeToggle}>
             {['login', 'signup'].map(m => (
               <TouchableOpacity key={m} style={[s.modeBtn, mode === m && s.modeBtnActive]} onPress={() => switchMode(m)}>
-                <Text style={[s.modeBtnText, mode === m && { color: '#060a06' }]}>{m === 'login' ? 'Log In' : 'Sign Up'}</Text>
+                <Text style={[s.modeBtnText, mode === m && { color: C.ink }]}>{m === 'login' ? 'Log In' : 'Sign Up'}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -896,7 +937,7 @@ function LogScreen({ onSave, onCancel }) {
           <React.Fragment key={i}>
             <TouchableOpacity onPress={() => i < step && setStep(i)}>
               <View style={[s.stepDot, i < step && s.stepDotDone, i === step && s.stepDotActive]}>
-                <Text style={{ fontSize: 10, fontWeight: '700', color: i < step ? '#060a06' : i === step ? C.accent : C.muted }}>
+                <Text style={{ fontSize: 10, fontWeight: '700', color: i < step ? '#FFFFFF' : i === step ? C.accent : C.muted }}>
                   {i < step ? '✓' : i + 1}
                 </Text>
               </View>
@@ -929,7 +970,7 @@ function LogScreen({ onSave, onCancel }) {
               <Text style={[s.sectionTitle, { marginBottom: 16 }]}>How did it go?</Text>
               <View style={{ flexDirection: 'row', gap: 12 }}>
                 {[{ label:'🏆 Win',v:'W'},{label:'😤 Loss',v:'L'}].map(o => (
-                  <TouchableOpacity key={o.v} onPress={() => set('result', o.v)} style={{ flex:1, padding:18, borderRadius:12, alignItems:'center', borderWidth: 2, borderColor: form.result===o.v?(o.v==='W'?C.accent:C.danger):C.border, backgroundColor: form.result===o.v?(o.v==='W'?C.accentGlow:'rgba(255,95,95,0.1)'):C.surface }}>
+                  <TouchableOpacity key={o.v} onPress={() => set('result', o.v)} style={{ flex:1, padding:18, borderRadius:12, alignItems:'center', borderWidth: 2, borderColor: form.result===o.v?(o.v==='W'?C.accent:C.danger):C.border, backgroundColor: form.result===o.v?(o.v==='W'?C.accentGlow:'rgba(198,40,40,0.10)'):C.surface }}>
                     <Text style={{ fontSize: 16, fontWeight: '700', color: form.result===o.v?(o.v==='W'?C.accent:C.danger):C.muted }}>{o.label}</Text>
                   </TouchableOpacity>
                 ))}
@@ -1093,46 +1134,55 @@ function GoalCard({ stats, goal, onGoal, locked }) {
   const left = Math.max(0, goal - stats.thisWeek);
   const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
   return (
-    <Card style={{ padding: 16, marginBottom: 14, borderColor: hit ? C.accent : C.border }}>
+    <View style={{ backgroundColor: C.ball, borderRadius: 28, borderWidth: 2, borderColor: C.ink, padding: 16, marginBottom: 14 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <View style={{ flex: 1 }}>
-          <Text style={s.statLabel}>This Week</Text>
-          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
-            <Text style={{ fontSize: 30, fontWeight: '800', color: hit ? C.accent : C.text, fontVariant: ['tabular-nums'] }}>{stats.thisWeek}<Text style={{ fontSize: 16, color: C.muted }}>/{goal}</Text></Text>
-            <Text style={{ fontSize: 12, color: C.muted }}>sessions</Text>
-          </View>
+          <Text style={{ fontSize: 12, fontWeight: '700', color: '#2B3300' }}>This week</Text>
+          <Text style={{ fontSize: 38, fontWeight: '700', color: C.ink, fontVariant: ['tabular-nums'], fontFamily: HEAD, letterSpacing: -1 }}>{stats.thisWeek}<Text style={{ fontSize: 20, color: '#4A5600' }}>/{goal}</Text></Text>
         </View>
-        <View style={{ alignItems: 'flex-end' }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, backgroundColor: stats.streak ? 'rgba(255,140,79,0.12)' : C.surface, borderWidth: 1, borderColor: stats.streak ? 'rgba(255,140,79,0.4)' : C.border }}>
-            <Text style={{ fontSize: 14 }}>🔥</Text>
-            <Text style={{ fontSize: 13, fontWeight: '800', color: stats.streak ? '#ff8c4f' : C.muted }}>{stats.streak} wk{stats.streak === 1 ? '' : 's'}</Text>
-          </View>
-          <Text style={{ fontSize: 10, color: C.muted, marginTop: 3 }}>goal streak</Text>
+        <View style={{ alignItems: 'center', backgroundColor: C.ink, borderRadius: 20, paddingVertical: 8, paddingHorizontal: 16 }}>
+          <Svg width={22} height={22} viewBox="0 0 24 24"><Path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 .3 1.5 1 2 2 2 0-3-1-5 1-8z" fill="#FF7A1A" stroke="#FF7A1A" strokeWidth="1.5" strokeLinejoin="round" /></Svg>
+          <Text style={{ fontSize: 24, fontWeight: '700', color: C.ball, fontFamily: HEAD, lineHeight: 28 }}>{stats.streak}</Text>
+          <Text style={{ fontSize: 10, fontWeight: '700', color: '#F4F7FB' }}>week streak</Text>
         </View>
       </View>
 
-      <View style={{ flexDirection: 'row', gap: 6, marginTop: 12 }}>
+      <View style={{ flexDirection: 'row', gap: 5, marginTop: 12 }}>
         {DAYS.map((d, i) => (
-          <View key={i} style={{ flex: 1, alignItems: 'center', paddingVertical: 7, borderRadius: 8, backgroundColor: stats.days[i] ? C.accentGlow : C.surface, borderWidth: 1, borderColor: stats.days[i] ? C.accent : C.border }}>
-            <Text style={{ fontSize: 11, fontWeight: '700', color: stats.days[i] ? C.accent : C.muted }}>{stats.days[i] ? '✓' : d}</Text>
+          <View key={i} style={{ flex: 1, alignItems: 'center', paddingVertical: 7, borderRadius: 10, backgroundColor: stats.days[i] ? C.ink : 'rgba(15,27,45,0.10)' }}>
+            <Text style={{ fontSize: 11, fontWeight: '800', color: stats.days[i] ? C.ball : '#2B3300' }}>{stats.days[i] ? '✓' : d}</Text>
           </View>
         ))}
       </View>
 
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
-        <Text style={{ fontSize: 12, color: hit ? C.accent : C.textSoft, fontWeight: '600', flex: 1 }}>
-          {hit ? '🎉 Weekly goal hit. Nice work!' : stats.thisWeek === 0 ? 'Log a session to get this week going.' : `${left} more to hit your goal.`}
+        <Text style={{ fontSize: 12, color: C.ink, fontWeight: '700', flex: 1 }}>
+          {hit ? 'Weekly goal hit. Nice work!' : stats.thisWeek === 0 ? 'Log a session to get this week going.' : `${left} more to hit your goal.`}
         </Text>
         {!locked && (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Text style={{ fontSize: 10, color: C.muted }}>GOAL</Text>
+            <Text style={{ fontSize: 10, fontWeight: '700', color: '#2B3300' }}>GOAL</Text>
             <TouchableOpacity onPress={() => onGoal(Math.max(1, goal - 1))} style={s.goalBtn}><Text style={s.goalBtnText}>−</Text></TouchableOpacity>
-            <Text style={{ fontSize: 14, fontWeight: '800', color: C.text, minWidth: 14, textAlign: 'center' }}>{goal}</Text>
+            <Text style={{ fontSize: 14, fontWeight: '800', color: C.ink, minWidth: 14, textAlign: 'center' }}>{goal}</Text>
             <TouchableOpacity onPress={() => onGoal(Math.min(14, goal + 1))} style={s.goalBtn}><Text style={s.goalBtnText}>+</Text></TouchableOpacity>
           </View>
         )}
       </View>
-    </Card>
+    </View>
+  );
+}
+
+/** Blue win-rate hero with court lines */
+function HeroCard({ rate, wins, losses }) {
+  return (
+    <View style={{ backgroundColor: C.accent, borderRadius: 28, borderWidth: 2, borderColor: C.ink, paddingVertical: 22, paddingHorizontal: 20, marginBottom: 14, overflow: 'hidden', alignItems: 'center' }}>
+      <CourtLines />
+      <Text style={{ fontSize: 12, fontWeight: '700', letterSpacing: 2, color: '#DCE8FA', textTransform: 'uppercase' }}>Win rate</Text>
+      <Text style={{ fontSize: 88, fontWeight: '700', color: '#FFFFFF', fontFamily: HEAD, letterSpacing: -4, lineHeight: 96 }}>{rate}%</Text>
+      <View style={{ backgroundColor: C.ink, borderRadius: 16, paddingVertical: 6, paddingHorizontal: 16, marginTop: 2 }}>
+        <Text style={{ fontSize: 13, fontWeight: '800', letterSpacing: 1, color: C.ball, textTransform: 'uppercase' }}>{wins} {wins === 1 ? 'win' : 'wins'} · {losses} {losses === 1 ? 'loss' : 'losses'}</Text>
+      </View>
+    </View>
   );
 }
 
@@ -1153,9 +1203,9 @@ function TrendChart({ points, width }) {
           <SvgText x={padL - 6} y={y(g) + 3} textAnchor="end" fill={C.muted} fontSize="9">{g}</SvgText>
         </React.Fragment>
       ))}
-      <Polyline points={line} fill="none" stroke={C.accent} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+      <Polyline points={line} fill="none" stroke={C.accent} strokeWidth="4" strokeLinejoin="round" strokeLinecap="round" />
       {points.map((p, i) => (
-        <Circle key={i} cx={x(i)} cy={y(p.v)} r="4" fill={p.win ? C.accent : C.danger} stroke={C.bg} strokeWidth="1.5" />
+        <Circle key={i} cx={x(i)} cy={y(p.v)} r="6" fill={p.win ? C.ball : C.ink} stroke={C.ink} strokeWidth="2.5" />
       ))}
       {points.map((p, i) => (i === 0 || i === n - 1 || (n > 4 && i === Math.floor((n - 1) / 2))) ? (
         <SvgText key={'l' + i} x={x(i)} y={H - 6} textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'} fill={C.muted} fontSize="9">{fmt(p.date)}</SvgText>
@@ -1180,54 +1230,57 @@ async function shareStatsImage(name, stat) {
   const g = cv.getContext('2d');
   const F = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
   const grad = g.createLinearGradient(0, 0, 0, H);
-  grad.addColorStop(0, '#080c08'); grad.addColorStop(0.5, '#0f180f'); grad.addColorStop(1, '#080c08');
+  grad.addColorStop(0, '#1D56B0'); grad.addColorStop(1, '#0F2F66');
   g.fillStyle = grad; g.fillRect(0, 0, W, H);
-  const glow = g.createRadialGradient(W / 2, 520, 40, W / 2, 520, 620);
-  glow.addColorStop(0, 'rgba(109,255,74,0.22)'); glow.addColorStop(1, 'rgba(109,255,74,0)');
-  g.fillStyle = glow; g.fillRect(0, 0, W, H);
+  // court lines
+  g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = 6;
+  g.strokeRect(50, 50, W - 100, H - 100);
   g.textAlign = 'center';
 
-  g.fillStyle = '#6dff4a'; g.font = `800 92px ${F}`; g.fillText('🎾 AceME', W / 2, 190);
-  g.fillStyle = '#a8c4a8'; g.font = `500 38px ${F}`; g.fillText('TENNIS PERFORMANCE TRACKER', W / 2, 250);
+  g.fillStyle = '#E4F84A'; g.font = `800 104px ${F}`; g.fillText('AceME', W / 2, 200);
+  g.fillStyle = '#DCE8FA'; g.font = `600 36px ${F}`; g.fillText('TENNIS PERFORMANCE TRACKER', W / 2, 262);
 
-  g.fillStyle = '#dff0df'; g.font = `700 64px ${F}`; g.fillText(String(name || 'Player').slice(0, 22), W / 2, 420);
+  g.fillStyle = '#FFFFFF'; g.font = `700 64px ${F}`; g.fillText(String(name || 'Player').slice(0, 22), W / 2, 430);
 
-  g.fillStyle = '#6dff4a'; g.font = `900 280px ${F}`; g.fillText(`${stat.winRate}%`, W / 2, 700);
-  g.fillStyle = '#a8c4a8'; g.font = `600 48px ${F}`; g.fillText(`WIN RATE  ·  ${stat.wins}W - ${stat.losses}L`, W / 2, 780);
+  g.fillStyle = '#FFFFFF'; g.font = `800 290px ${F}`; g.fillText(`${stat.winRate}%`, W / 2, 710);
+  g.fillStyle = '#E4F84A'; g.font = `700 48px ${F}`; g.fillText(`WIN RATE  ·  ${stat.wins}W - ${stat.losses}L`, W / 2, 790);
 
   const boxes = [
-    { l: '1ST SERVE', v: `${stat.fs}%`, c: '#ffbc4f' },
-    { l: 'AVG WINNERS', v: String(stat.w), c: '#6dff4a' },
-    { l: 'AVG ERRORS', v: String(stat.e), c: '#ff5f5f' },
-    { l: 'AVG SCORE', v: stat.score != null ? String(stat.score) : '-', c: '#4faaff' },
+    { l: '1ST SERVE', v: `${stat.fs}%`, c: '#B45309' },
+    { l: 'AVG WINNERS', v: String(stat.w), c: '#1D56B0' },
+    { l: 'AVG ERRORS', v: String(stat.e), c: '#C62828' },
+    { l: 'AVG SCORE', v: stat.score != null ? String(stat.score) : '-', c: '#0F1B2D' },
   ];
   const bw = 440, bh = 220, gx = 40, x0 = (W - (bw * 2 + gx)) / 2;
   boxes.forEach((b, i) => {
     const bx = x0 + (i % 2) * (bw + gx), by = 880 + Math.floor(i / 2) * (bh + gx);
-    g.fillStyle = '#131a13'; g.strokeStyle = '#2a402a'; g.lineWidth = 3;
-    g.beginPath(); g.roundRect ? g.roundRect(bx, by, bw, bh, 28) : g.rect(bx, by, bw, bh); g.fill(); g.stroke();
-    g.fillStyle = '#5a7a5a'; g.font = `700 32px ${F}`; g.fillText(b.l, bx + bw / 2, by + 70);
-    g.fillStyle = b.c; g.font = `900 100px ${F}`; g.fillText(b.v, bx + bw / 2, by + 170);
+    g.fillStyle = '#FFFFFF'; g.strokeStyle = '#0F1B2D'; g.lineWidth = 6;
+    g.beginPath(); g.roundRect ? g.roundRect(bx, by, bw, bh, 36) : g.rect(bx, by, bw, bh); g.fill(); g.stroke();
+    g.fillStyle = '#4A5B73'; g.font = `700 32px ${F}`; g.fillText(b.l, bx + bw / 2, by + 70);
+    g.fillStyle = b.c; g.font = `800 100px ${F}`; g.fillText(b.v, bx + bw / 2, by + 170);
   });
 
   // trend line
   const pts = stat.trend || [];
-  const tx = 120, tw = W - 240, ty = 1510, th = 210;
-  g.fillStyle = '#5a7a5a'; g.font = `700 32px ${F}`; g.fillText('PERFORMANCE TREND', W / 2, ty - 50);
-  g.strokeStyle = '#1c2b1c'; g.lineWidth = 2;
+  const tx = 130, tw = W - 260, ty = 1520, th = 200;
+  g.fillStyle = '#DCE8FA'; g.font = `700 32px ${F}`; g.fillText('PERFORMANCE TREND', W / 2, ty - 50);
+  g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = 2;
   [0, 0.5, 1].forEach(f => { g.beginPath(); g.moveTo(tx, ty + th * f); g.lineTo(tx + tw, ty + th * f); g.stroke(); });
   if (pts.length >= 2) {
     const X = i => tx + (i / (pts.length - 1)) * tw;
     const Y = v => ty + th - (v / 100) * th;
-    g.strokeStyle = '#6dff4a'; g.lineWidth = 8; g.lineJoin = 'round'; g.lineCap = 'round';
+    g.strokeStyle = '#E4F84A'; g.lineWidth = 9; g.lineJoin = 'round'; g.lineCap = 'round';
     g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(X(i), Y(p.v)) : g.moveTo(X(i), Y(p.v)))); g.stroke();
-    pts.forEach((p, i) => { g.fillStyle = p.win ? '#6dff4a' : '#ff5f5f'; g.beginPath(); g.arc(X(i), Y(p.v), 14, 0, Math.PI * 2); g.fill(); });
+    pts.forEach((p, i) => {
+      g.fillStyle = p.win ? '#E4F84A' : '#0F1B2D'; g.strokeStyle = '#FFFFFF'; g.lineWidth = 5;
+      g.beginPath(); g.arc(X(i), Y(p.v), 16, 0, Math.PI * 2); g.fill(); g.stroke();
+    });
   } else {
-    g.fillStyle = '#5a7a5a'; g.font = `500 36px ${F}`; g.fillText('Log more matches to see your trend', W / 2, ty + th / 2 + 12);
+    g.fillStyle = '#DCE8FA'; g.font = `500 36px ${F}`; g.fillText('Log more matches to see your trend', W / 2, ty + th / 2 + 12);
   }
 
-  g.fillStyle = '#dff0df'; g.font = `700 46px ${F}`; g.fillText('Track your game free at', W / 2, 1810);
-  g.fillStyle = '#6dff4a'; g.font = `800 52px ${F}`; g.fillText('aceme-iw14.vercel.app', W / 2, 1875);
+  g.fillStyle = '#FFFFFF'; g.font = `700 44px ${F}`; g.fillText('Track your game free at', W / 2, 1782);
+  g.fillStyle = '#E4F84A'; g.font = `800 52px ${F}`; g.fillText('aceme-iw14.vercel.app', W / 2, 1842);
 
   const blob = await new Promise(res => cv.toBlob(res, 'image/png'));
   if (!blob) throw new Error('Could not create the image.');
@@ -1292,19 +1345,20 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
       {/* Header */}
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
         <View>
-          <Text style={[s.brandText, { fontSize: 28 }]}>
-            {matchOnly.length ? 'Dashboard' : `Hey, ${user.name} 👋`}
+          <Text style={[s.brandText, { fontSize: 30 }]}>
+            {matchOnly.length ? `Hey, ${user.name.split(' ')[0]}` : `Hey, ${user.name.split(' ')[0]}`}
           </Text>
           <Text style={{ color: C.muted, fontSize: 12 }}>
             {matches.length ? `${matches.length} session${matches.length > 1 ? 's' : ''} tracked` : 'Log your first session'}
           </Text>
         </View>
         <View style={{ gap: 6 }}>
-          {isDemo && <View style={{ paddingHorizontal: 10, paddingVertical: 3, backgroundColor: 'rgba(255,188,79,0.12)', borderRadius: 12, borderWidth: 1, borderColor: 'rgba(255,188,79,0.3)' }}><Text style={{ fontSize: 10, color: C.warn, fontWeight: '700' }}>DEMO</Text></View>}
+          {isDemo && <View style={{ paddingHorizontal: 10, paddingVertical: 3, backgroundColor: 'rgba(180,83,9,0.10)', borderRadius: 12, borderWidth: 1, borderColor: 'rgba(180,83,9,0.4)' }}><Text style={{ fontSize: 10, color: C.warn, fontWeight: '700' }}>DEMO</Text></View>}
           <TouchableOpacity onPress={onLogout}><Text style={{ fontSize: 12, color: C.muted }}>Logout →</Text></TouchableOpacity>
         </View>
       </View>
 
+      {matchOnly.length > 0 && <HeroCard rate={Math.round((wins / matchOnly.length) * 100)} wins={wins} losses={losses} />}
       <GoalCard stats={gStats} goal={isDemo ? 3 : goal} onGoal={onGoal} locked={isDemo} />
 
       {!matchOnly.length ? (
@@ -1316,24 +1370,11 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
         </View>
       ) : (
         <>
-          {/* Stat cards row 1 */}
-          <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
-            <View style={{ flex: 1 }}><StatCard label="Win Rate" value={`${Math.round((wins / matchOnly.length) * 100)}%`} sub={`${wins}W · ${losses}L`} icon="🏆" /></View>
-            <View style={{ flex: 1 }}><StatCard label="1st Serve" value={`${aFS.toFixed(0)}%`} sub="average" color={C.warn} icon="🎯" /></View>
-          </View>
-
-          {/* Stat cards row 2 */}
+          {/* Stat trio */}
           <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
-            <View style={{ flex: 1 }}><StatCard label="Winners" value={aW.toFixed(0)} sub={`${aE.toFixed(0)} avg errors`} color={C.accentSoft} icon="✅" /></View>
-            <Card style={{ flex: 1, padding: 18 }}>
-              <Text style={s.statLabel}>Avg Score</Text>
-              {avgScore !== null ? (
-                <>
-                  <Text style={[s.statValue, { color: avgSL.color }]}>{avgScore}<Text style={{ fontSize: 14, opacity: 0.6 }}>/100</Text></Text>
-                  <Text style={{ fontSize: 11, fontWeight: '700', color: avgSL.color }}>{avgSL.label}</Text>
-                </>
-              ) : <Text style={{ fontSize: 12, color: C.muted, lineHeight: 18 }}>Fill stats to see score</Text>}
-            </Card>
+            <View style={{ flex: 1 }}><StatCard label="1st serve" value={`${aFS.toFixed(0)}%`} color={C.ink} /></View>
+            <View style={{ flex: 1 }}><StatCard label="Winners" value={aW.toFixed(0)} sub={`${aE.toFixed(0)} avg errors`} color={C.ink} /></View>
+            <View style={{ flex: 1 }}><StatCard label="Avg score" value={avgScore !== null ? String(avgScore) : '-'} sub={avgSL ? avgSL.label : 'Add stats'} color={C.ink} /></View>
           </View>
 
           {/* Radar */}
@@ -1351,7 +1392,7 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
               <>
                 <TrendChart points={trend} width={Math.min(SW, MAX_W) - 32 - 36} />
                 <Text style={{ fontSize: 11, color: C.muted, marginTop: 6 }}>
-                  Match score over time · <Text style={{ color: C.accent }}>●</Text> win  <Text style={{ color: C.danger }}>●</Text> loss
+                  Match score over time · yellow dot win, dark dot loss
                 </Text>
               </>
             ) : (
@@ -1394,7 +1435,7 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
             <SectionLabel>Recent Form</SectionLabel>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
               {matchOnly.slice(0, 10).map((m, i) => (
-                <View key={i} style={{ width: 32, height: 32, borderRadius: 8, justifyContent: 'center', alignItems: 'center', backgroundColor: m.result === 'W' ? C.accentGlow : 'rgba(255,95,95,0.1)', borderWidth: 1.5, borderColor: m.result === 'W' ? C.accent : C.danger }}>
+                <View key={i} style={{ width: 32, height: 32, borderRadius: 8, justifyContent: 'center', alignItems: 'center', backgroundColor: m.result === 'W' ? C.accentGlow : 'rgba(198,40,40,0.10)', borderWidth: 1.5, borderColor: m.result === 'W' ? C.accent : C.danger }}>
                   <Text style={{ fontSize: 11, fontWeight: '800', color: m.result === 'W' ? C.accent : C.danger }}>{m.result}</Text>
                 </View>
               ))}
@@ -1444,7 +1485,7 @@ function HistoryScreen({ matches, onLog }) {
             return (
               <Card style={{ padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 {/* Badge */}
-                <View style={{ width: 40, height: 40, borderRadius: 10, justifyContent: 'center', alignItems: 'center', backgroundColor: isPrac ? 'rgba(180,111,255,0.12)' : m.result === 'W' ? C.accentGlow : 'rgba(255,95,95,0.1)', borderWidth: 1.5, borderColor: isPrac ? C.purple : m.result === 'W' ? C.accent : C.danger }}>
+                <View style={{ width: 40, height: 40, borderRadius: 10, justifyContent: 'center', alignItems: 'center', backgroundColor: isPrac ? 'rgba(109,40,217,0.10)' : m.result === 'W' ? C.accentGlow : 'rgba(198,40,40,0.10)', borderWidth: 1.5, borderColor: isPrac ? C.purple : m.result === 'W' ? C.accent : C.danger }}>
                   <Text style={{ fontSize: isPrac ? 16 : 12, fontWeight: '800', color: isPrac ? C.purple : m.result === 'W' ? C.accent : C.danger }}>{isPrac ? '🏋️' : m.result}</Text>
                 </View>
 
@@ -1554,13 +1595,13 @@ function CoachScreen({ user, matches, isDemo }) {
 const COACHES = {
   tech: {
     id:'tech', name:'Technical', emoji:'📋', tagline:'Structured · Data-driven',
-    color: C.info, bgColor: 'rgba(79,170,255,0.1)', borderColor: 'rgba(79,170,255,0.35)',
+    color: C.info, bgColor: 'rgba(14,116,144,0.10)', borderColor: 'rgba(14,116,144,0.4)',
     prompts: ['Break down my game from the data','What patterns in my losses?','Give me a practice plan','How do I cut errors?'],
     sys: (name, sl, hist) => `You are a technical tennis coach. Player: ${name}. Stats: ${sl}. ${hist}. Be precise, max 4 bullets under 20 words.`,
   },
   moti: {
     id:'moti', name:'Motivational', emoji:'🔥', tagline:'Encouraging · Real talk',
-    color: '#ff8c4f', bgColor: 'rgba(255,140,79,0.1)', borderColor: 'rgba(255,140,79,0.35)',
+    color: '#C2410C', bgColor: 'rgba(194,65,12,0.10)', borderColor: 'rgba(194,65,12,0.4)',
     prompts: ['Am I improving over time?','How to play more consistently?','How to stay focused under pressure?','How to enjoy the game more?'],
     sys: (name, sl, hist) => `You are a motivating tennis coach. Player: ${name}. Stats: ${sl}. ${hist}. Be encouraging, max 4 bullets under 18 words.`,
   },
@@ -1682,7 +1723,7 @@ function ChatScreen({ user, matches, isDemo }) {
             disabled={loading || !input.trim()}
             style={{ paddingHorizontal: 18, justifyContent: 'center', borderRadius: 10, backgroundColor: coach.color, opacity: (loading || !input.trim()) ? 0.4 : 1 }}
           >
-            <Text style={{ fontWeight: '700', color: '#060a06', fontSize: 14 }}>Send</Text>
+            <Text style={{ fontWeight: '700', color: '#FFFFFF', fontSize: 14 }}>Send</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -1702,7 +1743,7 @@ function VideoScreen() {
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
         <Text style={[s.brandText, { fontSize: 28 }]}>Video Analysis</Text>
-        <View style={{ paddingHorizontal: 10, paddingVertical: 4, backgroundColor: 'rgba(180,111,255,0.12)', borderRadius: 12, borderWidth: 1, borderColor: C.purple + '44' }}>
+        <View style={{ paddingHorizontal: 10, paddingVertical: 4, backgroundColor: 'rgba(109,40,217,0.10)', borderRadius: 12, borderWidth: 1, borderColor: C.purple + '44' }}>
           <Text style={{ fontSize: 10, fontWeight: '700', color: C.purple }}>COMING SOON</Text>
         </View>
       </View>
@@ -1715,7 +1756,7 @@ function VideoScreen() {
           Upload video from your camera roll and let AI break down your strokes, footwork, and court positioning.
         </Text>
         <Text style={{ fontSize: 12, color: C.muted, textAlign: 'center', marginBottom: 24 }}>We're building this now — coming soon.</Text>
-        <View style={{ paddingHorizontal: 22, paddingVertical: 12, borderRadius: 10, backgroundColor: 'rgba(180,111,255,0.12)', borderWidth: 1, borderColor: C.purple + '44', opacity: 0.6 }}>
+        <View style={{ paddingHorizontal: 22, paddingVertical: 12, borderRadius: 10, backgroundColor: 'rgba(109,40,217,0.10)', borderWidth: 1, borderColor: C.purple + '44', opacity: 0.6 }}>
           <Text style={{ fontWeight: '700', color: C.purple }}>🎥 Analyze My Footage</Text>
         </View>
       </LinearGradient>
@@ -1775,14 +1816,14 @@ function TourOverlay({ step, onNext, onSkip, onSignup }) {
     <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.5)' }]}>
       {isTop && (
         <Animated.Text style={{
-          position: 'absolute', top: 50, right: 36, fontSize: 36, color: C.accent,
+          position: 'absolute', top: 50, right: 36, fontSize: 36, color: C.ball,
           opacity, transform: [{ translateY: shift }],
         }}>▲</Animated.Text>
       )}
       {isBottom && (
         <Animated.Text style={{
           position: 'absolute', bottom: 70, left: `${12.5 + 25 * t.idx}%`, marginLeft: -15,
-          fontSize: 36, color: C.accent, opacity,
+          fontSize: 36, color: C.ball, opacity,
           transform: [{ translateY: Animated.multiply(shift, -1) }],
         }}>▼</Animated.Text>
       )}
@@ -1791,7 +1832,7 @@ function TourOverlay({ step, onNext, onSkip, onSignup }) {
         { position: 'absolute', left: 16, right: 16 },
         isTop ? { top: 108 } : isBottom ? { bottom: 125 } : { top: '30%' },
       ]}>
-        <View style={{ backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.accent, padding: 18 }}>
+        <View style={{ backgroundColor: C.card, borderRadius: 24, borderWidth: 2, borderColor: C.ink, padding: 18 }}>
           <Text style={{ fontSize: 28, marginBottom: 6 }}>{t.icon}</Text>
           <Text style={{ color: C.accent, fontSize: 18, fontWeight: '800', marginBottom: 6 }}>{t.title}</Text>
           <Text style={{ color: C.text, fontSize: 14, lineHeight: 21, marginBottom: 14 }}>{t.body}</Text>
@@ -1803,7 +1844,7 @@ function TourOverlay({ step, onNext, onSkip, onSignup }) {
               )}
               {t.final ? (
                 <>
-                  <TouchableOpacity onPress={onSkip} style={[s.btnPrimary, { backgroundColor: 'transparent', borderWidth: 1, borderColor: C.border, paddingVertical: 9, paddingHorizontal: 14 }]}>
+                  <TouchableOpacity onPress={onSkip} style={[s.btnPrimary, { backgroundColor: 'transparent', borderWidth: 2, borderColor: C.ink, paddingVertical: 9, paddingHorizontal: 14 }]}>
                     <Text style={{ color: C.textSoft, fontWeight: '700', fontSize: 13 }}>Keep exploring</Text>
                   </TouchableOpacity>
                   <TouchableOpacity onPress={onSignup} style={[s.btnPrimary, { paddingVertical: 9, paddingHorizontal: 14 }]}>
@@ -1950,7 +1991,7 @@ function AppInner() {
   if (screen === 'loading') return (
     <SafeAreaProvider>
       <SafeAreaView style={[s.fill, { backgroundColor: C.bg }]}>
-        <StatusBar style="light" />
+        <StatusBar style="dark" />
         <LoadingScreen />
       </SafeAreaView>
     </SafeAreaProvider>
@@ -1959,7 +2000,7 @@ function AppInner() {
   if (screen === 'landing') return (
     <SafeAreaProvider>
       <SafeAreaView style={[s.fill, { backgroundColor: C.bg }]}>
-        <StatusBar style="light" />
+        <StatusBar style="dark" />
         <LandingScreen onGetStarted={() => setScreen('auth')} onDemo={handleDemo} />
       </SafeAreaView>
     </SafeAreaProvider>
@@ -1968,7 +2009,7 @@ function AppInner() {
   if (screen === 'auth') return (
     <SafeAreaProvider>
       <SafeAreaView style={[s.fill, { backgroundColor: C.bg }]}>
-        <StatusBar style="light" />
+        <StatusBar style="dark" />
         <AuthScreen onAuth={handleAuth} onBack={() => { setAuthNote(null); setScreen('landing'); }} initialMode={authNote?.mode} initialErr={authNote?.err} />
       </SafeAreaView>
     </SafeAreaProvider>
@@ -1977,7 +2018,7 @@ function AppInner() {
   if (screen === 'reset') return (
     <SafeAreaProvider>
       <SafeAreaView style={[s.fill, { backgroundColor: C.bg }]}>
-        <StatusBar style="light" />
+        <StatusBar style="dark" />
         <ResetPasswordScreen onDone={finishReset} onBack={async () => { recoveryRef.current = false; await db.signOut(); setScreen('auth'); }} />
       </SafeAreaView>
     </SafeAreaProvider>
@@ -1986,7 +2027,7 @@ function AppInner() {
   if (screen === 'onboarding') return (
     <SafeAreaProvider>
       <SafeAreaView style={[s.fill, { backgroundColor: C.bg }]}>
-        <StatusBar style="light" />
+        <StatusBar style="dark" />
         <OnboardingScreen name={pending?.name || ''} onComplete={handleOnboarding} />
       </SafeAreaView>
     </SafeAreaProvider>
@@ -1995,7 +2036,7 @@ function AppInner() {
   if (screen === 'log') return (
     <SafeAreaProvider>
       <SafeAreaView style={[s.fill, { backgroundColor: C.bg }]}>
-        <StatusBar style="light" />
+        <StatusBar style="dark" />
         <LogScreen onSave={addMatch} onCancel={() => setScreen('app')} />
       </SafeAreaView>
     </SafeAreaProvider>
@@ -2012,17 +2053,17 @@ function AppInner() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <LinearGradient colors={[C.bg, C.surface, C.bg]} style={s.fill}>
         <SafeAreaView style={s.fill} edges={['top']}>
           {/* Top bar */}
           <View style={s.topBar}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Text style={{ fontSize: 20 }}>🎾</Text>
-              <Text style={[s.brandText, { fontSize: 20 }]}>AceME</Text>
+              <BallMark size={28} />
+              <Text style={[s.brandText, { fontSize: 22 }]}>AceME</Text>
             </View>
-            <TouchableOpacity onPress={() => setScreen('log')} style={s.btnPrimary}>
-              <Text style={[s.btnPrimaryText, { fontSize: 13 }]}>+ Log</Text>
+            <TouchableOpacity onPress={() => setScreen('log')} style={[s.btnPrimary, { paddingVertical: 8, paddingHorizontal: 18 }]}>
+              <Text style={[s.btnPrimaryText, { fontSize: 14 }]}>+ Log</Text>
             </TouchableOpacity>
           </View>
 
@@ -2044,78 +2085,77 @@ function AppInner() {
 
 // ─── StyleSheet ───────────────────────────────────────────────────────────────
 const s = StyleSheet.create({
-  goalBtn:     { width: 28, height: 28, borderRadius: 8, backgroundColor: C.surface, borderWidth: 1, borderColor: C.border, alignItems: 'center', justifyContent: 'center' },
-  goalBtnText: { fontSize: 16, fontWeight: '700', color: C.accent, lineHeight: 18 },
+  goalBtn:     { width: 28, height: 28, borderRadius: 9, backgroundColor: '#FFFFFF', borderWidth: 2, borderColor: C.ink, alignItems: 'center', justifyContent: 'center' },
+  goalBtnText: { fontSize: 16, fontWeight: '800', color: C.ink, lineHeight: 18 },
   fill:           { flex: 1, backgroundColor: C.bg },
   center:         { justifyContent: 'center', alignItems: 'center' },
 
-  // Brand
-  brandText:      { fontWeight: '900', color: C.accent, letterSpacing: 1 },
+  // Brand / headings
+  brandText:      { fontWeight: '700', color: C.ink, letterSpacing: -0.5, fontFamily: HEAD },
 
   // Cards
-  card:           { backgroundColor: C.card, borderRadius: 14, borderWidth: 1, borderColor: C.border, padding: 18 },
+  card:           { backgroundColor: C.card, borderRadius: 22, borderWidth: 2, borderColor: C.ink, padding: 18 },
 
   // Inputs
   label:          { fontSize: 11, fontWeight: '700', color: C.textSoft, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 },
-  input:          { backgroundColor: C.surface, borderWidth: 1, borderColor: C.border, borderRadius: 10, color: C.text, fontSize: 14, padding: 12 },
+  input:          { backgroundColor: '#FFFFFF', borderWidth: 2, borderColor: C.inputBorder, borderRadius: 14, color: C.text, fontSize: 14, padding: 12 },
   inputFocused:   { borderColor: C.accent },
 
   // Buttons
-  btnPrimary:     { backgroundColor: C.accent, borderRadius: 10, paddingVertical: 12, paddingHorizontal: 22, alignItems: 'center' },
-  btnPrimaryText: { color: '#060a06', fontWeight: '700', fontSize: 14 },
-  btnSecondary:   { backgroundColor: 'transparent', borderRadius: 10, paddingVertical: 11, paddingHorizontal: 20, alignItems: 'center', borderWidth: 1, borderColor: C.border },
-  btnSecondaryText:{ color: C.textSoft, fontWeight: '600', fontSize: 14 },
-  btnGhost:       { backgroundColor: 'transparent', borderRadius: 8, paddingVertical: 7, paddingHorizontal: 14, alignItems: 'center', borderWidth: 1, borderColor: C.border },
-  btnGhostText:   { color: C.muted, fontWeight: '600', fontSize: 13 },
+  btnPrimary:     { backgroundColor: C.ball, borderRadius: 18, borderWidth: 2, borderColor: C.ink, paddingVertical: 12, paddingHorizontal: 22, alignItems: 'center' },
+  btnPrimaryText: { color: C.ink, fontWeight: '800', fontSize: 14 },
+  btnSecondary:   { backgroundColor: 'transparent', borderRadius: 18, paddingVertical: 11, paddingHorizontal: 20, alignItems: 'center', borderWidth: 2, borderColor: C.ink },
+  btnSecondaryText:{ color: C.ink, fontWeight: '700', fontSize: 14 },
+  btnGhost:       { backgroundColor: 'transparent', borderRadius: 12, paddingVertical: 7, paddingHorizontal: 14, alignItems: 'center', borderWidth: 2, borderColor: C.inputBorder },
+  btnGhostText:   { color: C.textSoft, fontWeight: '700', fontSize: 13 },
 
   // Mode toggle (auth)
-  modeToggle:     { flexDirection: 'row', backgroundColor: C.surface, borderRadius: 10, padding: 4, marginBottom: 20, borderWidth: 1, borderColor: C.border },
-  modeBtn:        { flex: 1, borderRadius: 8, paddingVertical: 9, alignItems: 'center' },
-  modeBtnActive:  { backgroundColor: C.accent },
-  modeBtnText:    { fontWeight: '700', fontSize: 13, color: C.muted },
+  modeToggle:     { flexDirection: 'row', backgroundColor: '#FFFFFF', borderRadius: 18, padding: 4, marginBottom: 20, borderWidth: 2, borderColor: C.ink },
+  modeBtn:        { flex: 1, borderRadius: 14, paddingVertical: 9, alignItems: 'center' },
+  modeBtnActive:  { backgroundColor: C.ball },
+  modeBtnText:    { fontWeight: '800', fontSize: 13, color: C.muted },
 
   // Chip
-  chip:           { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: C.border, backgroundColor: C.surface },
-  chipText:       { fontSize: 13, fontWeight: '500', color: C.muted },
+  chip:           { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 14, borderWidth: 2, borderColor: C.border, backgroundColor: '#FFFFFF' },
+  chipText:       { fontSize: 13, fontWeight: '600', color: C.muted },
 
   // Stepper
-  stepperRow:     { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: C.border, borderRadius: 10, backgroundColor: C.surface, overflow: 'hidden' },
+  stepperRow:     { flexDirection: 'row', alignItems: 'center', borderWidth: 2, borderColor: C.inputBorder, borderRadius: 14, backgroundColor: '#FFFFFF', overflow: 'hidden' },
   stepBtn:        { paddingHorizontal: 14, paddingVertical: 9 },
-  stepBtnText:    { fontSize: 20, color: C.muted, lineHeight: 24 },
-  stepVal:        { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '700', color: C.text },
+  stepBtnText:    { fontSize: 20, color: C.accent, lineHeight: 24, fontWeight: '700' },
+  stepVal:        { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '800', color: C.text },
 
   // Bar
-  barBg:          { backgroundColor: C.border, borderRadius: 4, height: 5, overflow: 'hidden', flex: 1 },
-  barFill:        { height: '100%', borderRadius: 4 },
+  barBg:          { backgroundColor: '#DCE5F0', borderRadius: 5, height: 8, overflow: 'hidden', flex: 1 },
+  barFill:        { height: '100%', borderRadius: 5 },
 
   // Stat card
-  statCard:       { backgroundColor: C.card, borderRadius: 14, borderWidth: 1, borderColor: C.border, padding: 18 },
-  statLabel:      { fontSize: 10, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.8, fontWeight: '700', marginBottom: 6 },
-  statValue:      { fontSize: 30, fontWeight: '800', color: C.accent, lineHeight: 34, marginBottom: 2, fontVariant: ['tabular-nums'] },
-  statSub:        { fontSize: 11, color: C.muted, fontWeight: '500' },
+  statCard:       { backgroundColor: C.card, borderRadius: 20, borderWidth: 2, borderColor: C.ink, padding: 14 },
+  statLabel:      { fontSize: 11, color: C.muted, fontWeight: '700', marginBottom: 4 },
+  statValue:      { fontSize: 28, fontWeight: '700', color: C.ink, lineHeight: 32, marginBottom: 2, fontVariant: ['tabular-nums'], fontFamily: HEAD },
+  statSub:        { fontSize: 11, color: C.muted, fontWeight: '600' },
 
   // Step indicator
-  stepDot:        { width: 26, height: 26, borderRadius: 13, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: C.border, backgroundColor: C.surface },
+  stepDot:        { width: 26, height: 26, borderRadius: 13, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: C.inputBorder, backgroundColor: '#FFFFFF' },
   stepDotActive:  { borderColor: C.accent, backgroundColor: C.accentGlow },
-  stepDotDone:    { borderColor: C.accentSoft, backgroundColor: C.accentSoft },
+  stepDotDone:    { borderColor: C.accent, backgroundColor: C.accent },
   stepLine:       { flex: 1, height: 2, backgroundColor: C.border },
 
   // Radio row
-  radioRow:       { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 10, borderWidth: 1.5, borderColor: C.border, backgroundColor: C.surface, marginBottom: 9 },
+  radioRow:       { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 16, borderWidth: 2, borderColor: C.border, backgroundColor: '#FFFFFF', marginBottom: 9 },
   radioRowActive: { borderColor: C.accent, backgroundColor: C.accentGlow },
 
   // Top bar
-  topBar:         { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: C.border },
+  topBar:         { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10 },
 
-  // Tab bar
-  tabBar:         { flexDirection: 'row', backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.border, paddingTop: 8 },
-  tabItem:        { flex: 1, alignItems: 'center', paddingVertical: 4 },
-  tabIcon:        { fontSize: 18, color: C.muted, marginBottom: 2 },
-  tabLabel:       { fontSize: 10, color: C.muted, fontWeight: '600' },
+  // Tab bar (floating pill)
+  tabBar:         { flexDirection: 'row', backgroundColor: C.ink, borderRadius: 32, marginHorizontal: 16, padding: 6 },
+  tabItem:        { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 46, borderRadius: 26 },
+  tabLabel:       { fontSize: 13, color: C.ink, fontWeight: '800' },
 
   // Misc
   sectionTitle:   { fontSize: 15, fontWeight: '700', color: C.text },
-  betaBadge:      { marginTop: 6, paddingHorizontal: 12, paddingVertical: 3, backgroundColor: C.accentGlow, borderRadius: 20, borderWidth: 1, borderColor: C.accent + '44' },
+  betaBadge:      { paddingHorizontal: 12, paddingVertical: 3, backgroundColor: C.ball, borderRadius: 20, borderWidth: 2, borderColor: C.ink },
 });
 
 /* ═══════════════════════════════════════════════════════════════
@@ -2163,9 +2203,22 @@ const s = StyleSheet.create({
 
 // Centres the app in a phone-sized column on wide screens, full height always
 export default function App() {
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    if (!document.getElementById('aceme-fonts')) {
+      const l = document.createElement('link');
+      l.id = 'aceme-fonts'; l.rel = 'stylesheet';
+      l.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap';
+      document.head.appendChild(l);
+    }
+    document.body.style.backgroundColor = '#D3DEEB';
+    document.body.style.fontFamily = "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+    const meta = document.querySelector('meta[name=theme-color]');
+    if (meta) meta.setAttribute('content', '#1D56B0');
+  }, []);
   return (
     <View style={{
-      flex: 1, alignItems: 'center', backgroundColor: '#000',
+      flex: 1, alignItems: 'center', backgroundColor: '#D3DEEB',
       ...(Platform.OS === 'web' ? { height: '100dvh', minHeight: '100%' } : null),
     }}>
       <View style={{ flex: 1, width: '100%', maxWidth: MAX_W, backgroundColor: C.bg, overflow: 'hidden' }}>
