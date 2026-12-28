@@ -12,11 +12,11 @@
  * in api/coach.js.
  */
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity, TextInput,
   KeyboardAvoidingView, Platform, StyleSheet, Dimensions,
-  Animated, FlatList, Pressable, useWindowDimensions,
+  Animated, FlatList, useWindowDimensions,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -341,21 +341,6 @@ function CourtLines({ inset = 12 }) {
 }
 
 // ─── Reusable UI components ───────────────────────────────────────────────────
-
-/** Tappable pill chip */
-function Chip({ label, selected, onPress, color = C.accent }) {
-  return (
-    <TouchableOpacity
-      onPress={onPress}
-      style={[
-        s.chip,
-        selected && { borderColor: color, backgroundColor: color + '22' },
-      ]}
-    >
-      <Text style={[s.chipText, selected && { color }]}>{label}</Text>
-    </TouchableOpacity>
-  );
-}
 
 /** +/− counter */
 function Stepper({ label, value, onChange, min = 0, max = 999, unit = '' }) {
@@ -2009,50 +1994,6 @@ function ChatScreen({ user, matches, isDemo, savedChats, onSaveChats }) {
   );
 }
 
-// ─── Screen: Video Analysis (Coming Soon) ─────────────────────────────────────
-function VideoScreen() {
-  const features = [
-    { icon: '🎾', title: 'Stroke Detection',    desc: 'Forehand, backhand, serve, volley recognition.' },
-    { icon: '👟', title: 'Footwork Analysis',   desc: 'Court coverage and recovery speed scored.'       },
-    { icon: '📐', title: 'Court Positioning',   desc: 'Heatmaps of where you spend time in rallies.'   },
-    { icon: '🤖', title: 'AI Coaching Notes',   desc: 'Personalized tips based on your footage.'       },
-  ];
-  return (
-    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-        <Text style={[s.brandText, { fontSize: 28 }]}>Video Analysis</Text>
-        <View style={{ paddingHorizontal: 10, paddingVertical: 4, backgroundColor: 'rgba(109,40,217,0.10)', borderRadius: 12, borderWidth: 1, borderColor: C.purple + '44' }}>
-          <Text style={{ fontSize: 10, fontWeight: '700', color: C.purple }}>COMING SOON</Text>
-        </View>
-      </View>
-      <Text style={{ color: C.muted, fontSize: 13, marginBottom: 20 }}>Upload match footage for AI-powered stroke breakdowns</Text>
-
-      <LinearGradient colors={[C.card, C.surface]} style={[s.card, { padding: 32, alignItems: 'center', marginBottom: 16, borderColor: C.purple + '33' }]}>
-        <Text style={{ fontSize: 48, marginBottom: 12 }}>🎥</Text>
-        <Text style={{ fontSize: 20, fontWeight: '700', color: C.text, marginBottom: 8, textAlign: 'center' }}>AI Gameplay Analyzer</Text>
-        <Text style={{ fontSize: 13, color: C.textSoft, textAlign: 'center', lineHeight: 20, marginBottom: 8 }}>
-          Upload video from your camera roll and let AI break down your strokes, footwork, and court positioning.
-        </Text>
-        <Text style={{ fontSize: 12, color: C.muted, textAlign: 'center', marginBottom: 24 }}>We're building this now — coming soon.</Text>
-        <View style={{ paddingHorizontal: 22, paddingVertical: 12, borderRadius: 10, backgroundColor: 'rgba(109,40,217,0.10)', borderWidth: 1, borderColor: C.purple + '44', opacity: 0.6 }}>
-          <Text style={{ fontWeight: '700', color: C.purple }}>🎥 Analyze My Footage</Text>
-        </View>
-      </LinearGradient>
-
-      <Text style={[s.label, { marginBottom: 12 }]}>What You'll Get</Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-        {features.map(f => (
-          <Card key={f.title} style={{ width: (SW - 42) / 2, padding: 14, opacity: 0.7 }}>
-            <Text style={{ fontSize: 20, marginBottom: 6 }}>{f.icon}</Text>
-            <Text style={{ fontSize: 12, fontWeight: '700', color: C.text, marginBottom: 4 }}>{f.title}</Text>
-            <Text style={{ fontSize: 11, color: C.muted, lineHeight: 15 }}>{f.desc}</Text>
-          </Card>
-        ))}
-      </View>
-    </ScrollView>
-  );
-}
-
 // ─── Root App ─────────────────────────────────────────────────────────────────
 
 // ─── Guided demo tour ─────────────────────────────────────────────────────────
@@ -2350,7 +2291,6 @@ function AppInner() {
     history:   <HistoryScreen   matches={matches} onLog={() => setScreen('log')} />,
     coach:     <CoachScreen     user={user} matches={matches} isDemo={isDemo} reports={profile.coachReports || []} onSaveReport={saveReport} />,
     chat:      <ChatScreen      user={user} matches={matches} isDemo={isDemo} savedChats={profile.chats} onSaveChats={saveChats} />,
-    video:     <VideoScreen />,
   };
 
   return (
@@ -2425,7 +2365,6 @@ const s = StyleSheet.create({
   stepperRow:     { flexDirection: 'row', alignItems: 'center', borderWidth: 2, borderColor: C.inputBorder, borderRadius: 14, backgroundColor: '#FFFFFF', overflow: 'hidden' },
   stepBtn:        { paddingHorizontal: 14, paddingVertical: 9 },
   stepBtnText:    { fontSize: 20, color: C.accent, lineHeight: 24, fontWeight: '700' },
-  stepVal:        { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '800', color: C.text },
 
   // Bar
   barBg:          { backgroundColor: '#DCE5F0', borderRadius: 5, height: 8, overflow: 'hidden', flex: 1 },
@@ -2438,10 +2377,6 @@ const s = StyleSheet.create({
   statSub:        { fontSize: 11, color: C.muted, fontWeight: '600' },
 
   // Step indicator
-  stepDot:        { width: 26, height: 26, borderRadius: 13, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: C.inputBorder, backgroundColor: '#FFFFFF' },
-  stepDotActive:  { borderColor: C.accent, backgroundColor: C.accentGlow },
-  stepDotDone:    { borderColor: C.accent, backgroundColor: C.accent },
-  stepLine:       { flex: 1, height: 2, backgroundColor: C.border },
 
   // Radio row
   radioRow:       { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 16, borderWidth: 2, borderColor: C.border, backgroundColor: '#FFFFFF', marginBottom: 9 },
