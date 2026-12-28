@@ -1931,6 +1931,24 @@ function ChatScreen({ user, matches, isDemo, savedChats, onSaveChats }) {
           )}
         </ScrollView>
 
+        {/* Suggested questions stay available once a conversation exists */}
+        {history.length > 0 && (() => {
+          const asked = new Set(history.filter(m => m.role === 'user').map(m => m.content));
+          const left = coach.prompts.filter(q => !asked.has(q));
+          if (!left.length) return null;
+          return (
+            <View style={{ borderTopWidth: 1, borderTopColor: C.border, backgroundColor: C.bg, paddingTop: 8 }}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 12, gap: 8 }}>
+                {left.map(q => (
+                  <TouchableOpacity key={q} disabled={loading} onPress={() => send(q)} style={[s.btnGhost, { opacity: loading ? 0.4 : 1 }]}>
+                    <Text style={[s.btnGhostText, { fontSize: 12 }]}>{q}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+          );
+        })()}
+
         {/* Input bar */}
         <View style={{ flexDirection: 'row', gap: 10, padding: 12, borderTopWidth: 1, borderTopColor: C.border, backgroundColor: C.bg }}>
           <TextInput
