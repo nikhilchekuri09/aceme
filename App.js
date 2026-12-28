@@ -60,6 +60,46 @@ const C = {
 const MAX_W = 480;
 const SW = Math.min(Dimensions.get('window').width, MAX_W);
 
+
+// ─── Weekly goal + streak helpers (weeks run Monday to Sunday, local time) ───
+function localISO(d) {
+  const z = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+}
+function parseISO(str) {
+  const m = String(str || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+}
+function mondayOf(d) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+  return x;
+}
+function goalStats(matches, goal) {
+  const counts = {};
+  const dayHit = {};
+  matches.forEach(m => {
+    const d = parseISO(m.date); if (!d) return;
+    const wk = localISO(mondayOf(d));
+    counts[wk] = (counts[wk] || 0) + 1;
+    dayHit[localISO(d)] = true;
+  });
+  const thisMon = mondayOf(new Date());
+  const thisWeek = counts[localISO(thisMon)] || 0;
+  const days = [0, 1, 2, 3, 4, 5, 6].map(i => {
+    const d = new Date(thisMon); d.setDate(d.getDate() + i);
+    return !!dayHit[localISO(d)];
+  });
+  let streak = 0;
+  const cur = new Date(thisMon);
+  if (thisWeek >= goal) streak++;
+  for (let i = 0; i < 520; i++) {
+    cur.setDate(cur.getDate() - 7);
+    if ((counts[localISO(cur)] || 0) >= goal) streak++; else break;
+  }
+  return { thisWeek, days, streak };
+}
+
 // ─── Static data ──────────────────────────────────────────────────────────────
 const SURFACES = [
   { label: '☀️ Outdoor Hard', value: 'Outdoor Hard' },
@@ -128,7 +168,7 @@ const localDb = {
     const u = users[email];
     if (!u || u.pw !== hashPw(password)) throw new Error('Wrong email or password.');
     await AsyncStorage.setItem(LS_SESSION, email);
-    return { email, name: u.name, matches: u.matches || [] };
+    return { email, name: u.name, matches: u.matches || [], profile: u.profile || {} };
   },
   getSession: async () => {
     const email = await AsyncStorage.getItem(LS_SESSION);
@@ -169,8 +209,8 @@ const supaDb = {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) throw new Error(error.message);
     const name = data.user.user_metadata?.name || email;
-    const { data: ud } = await supabase.from('user_data').select('matches').eq('user_id', data.user.id).maybeSingle();
-    return { email, name, matches: ud?.matches || [] };
+    const { data: ud } = await supabase.from('user_data').select('matches, profile').eq('user_id', data.user.id).maybeSingle();
+    return { email, name, matches: ud?.matches || [], profile: ud?.profile || {} };
   },
   getSession: async () => {
     const { data } = await supabase.auth.getSession();
@@ -808,7 +848,7 @@ function OnboardingScreen({ name, onComplete }) {
 
 // ─── Screen: Log Session (multi-step) ─────────────────────────────────────────
 const BLANK = {
-  sessionType:'match', date: new Date().toISOString().split('T')[0],
+  sessionType:'match', date: localISO(new Date()),
   opponent:'', surface:'Outdoor Hard', result:'W', score:'', format:'standard',
   gamesWon:0, gamesLost:0, breakPointsWon:0, netPointsWon:0,
   winners:0, errors:0, aces:0, dfs:0, firstServe:60,
@@ -1047,6 +1087,55 @@ function LogScreen({ onSave, onCancel }) {
 
 // ─── Screen: Dashboard ────────────────────────────────────────────────────────
 
+/** Weekly goal + streak */
+function GoalCard({ stats, goal, onGoal, locked }) {
+  const hit = stats.thisWeek >= goal;
+  const left = Math.max(0, goal - stats.thisWeek);
+  const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  return (
+    <Card style={{ padding: 16, marginBottom: 14, borderColor: hit ? C.accent : C.border }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.statLabel}>This Week</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+            <Text style={{ fontSize: 30, fontWeight: '800', color: hit ? C.accent : C.text, fontVariant: ['tabular-nums'] }}>{stats.thisWeek}<Text style={{ fontSize: 16, color: C.muted }}>/{goal}</Text></Text>
+            <Text style={{ fontSize: 12, color: C.muted }}>sessions</Text>
+          </View>
+        </View>
+        <View style={{ alignItems: 'flex-end' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, backgroundColor: stats.streak ? 'rgba(255,140,79,0.12)' : C.surface, borderWidth: 1, borderColor: stats.streak ? 'rgba(255,140,79,0.4)' : C.border }}>
+            <Text style={{ fontSize: 14 }}>🔥</Text>
+            <Text style={{ fontSize: 13, fontWeight: '800', color: stats.streak ? '#ff8c4f' : C.muted }}>{stats.streak} wk{stats.streak === 1 ? '' : 's'}</Text>
+          </View>
+          <Text style={{ fontSize: 10, color: C.muted, marginTop: 3 }}>goal streak</Text>
+        </View>
+      </View>
+
+      <View style={{ flexDirection: 'row', gap: 6, marginTop: 12 }}>
+        {DAYS.map((d, i) => (
+          <View key={i} style={{ flex: 1, alignItems: 'center', paddingVertical: 7, borderRadius: 8, backgroundColor: stats.days[i] ? C.accentGlow : C.surface, borderWidth: 1, borderColor: stats.days[i] ? C.accent : C.border }}>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: stats.days[i] ? C.accent : C.muted }}>{stats.days[i] ? '✓' : d}</Text>
+          </View>
+        ))}
+      </View>
+
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
+        <Text style={{ fontSize: 12, color: hit ? C.accent : C.textSoft, fontWeight: '600', flex: 1 }}>
+          {hit ? '🎉 Weekly goal hit. Nice work!' : stats.thisWeek === 0 ? 'Log a session to get this week going.' : `${left} more to hit your goal.`}
+        </Text>
+        {!locked && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text style={{ fontSize: 10, color: C.muted }}>GOAL</Text>
+            <TouchableOpacity onPress={() => onGoal(Math.max(1, goal - 1))} style={s.goalBtn}><Text style={s.goalBtnText}>−</Text></TouchableOpacity>
+            <Text style={{ fontSize: 14, fontWeight: '800', color: C.text, minWidth: 14, textAlign: 'center' }}>{goal}</Text>
+            <TouchableOpacity onPress={() => onGoal(Math.min(14, goal + 1))} style={s.goalBtn}><Text style={s.goalBtnText}>+</Text></TouchableOpacity>
+          </View>
+        )}
+      </View>
+    </Card>
+  );
+}
+
 /** Performance score over time (line chart) */
 function TrendChart({ points, width }) {
   const H = 130, padL = 26, padR = 8, padT = 10, padB = 22;
@@ -1156,7 +1245,7 @@ async function shareStatsImage(name, stat) {
   return 'downloaded';
 }
 
-function DashboardScreen({ user, matches, isDemo, onLog, onLogout }) {
+function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLogout }) {
   const matchOnly = matches.filter(m => m.sessionType !== 'practice');
   const wins      = matchOnly.filter(m => m.result === 'W').length;
   const losses    = matchOnly.length - wins;
@@ -1184,6 +1273,7 @@ function DashboardScreen({ user, matches, isDemo, onLog, onLogout }) {
     return { surface: sf, n: ms.length, w, rate: Math.round((w / ms.length) * 100), score: sc.length ? Math.round(sc.reduce((a, m) => a + m.perfScore, 0) / sc.length) : null };
   }).sort((a, b) => b.n - a.n);
 
+  const gStats = isDemo ? { thisWeek: 2, days: [true, false, true, false, false, false, false], streak: 4 } : goalStats(matches, goal);
   const [shareMsg, setShareMsg] = useState('');
   async function share() {
     setShareMsg('Making your image…');
@@ -1215,8 +1305,10 @@ function DashboardScreen({ user, matches, isDemo, onLog, onLogout }) {
         </View>
       </View>
 
+      <GoalCard stats={gStats} goal={isDemo ? 3 : goal} onGoal={onGoal} locked={isDemo} />
+
       {!matchOnly.length ? (
-        <View style={{ alignItems: 'center', paddingVertical: 60, gap: 16 }}>
+        <View style={{ alignItems: 'center', paddingVertical: 36, gap: 16 }}>
           <Text style={{ fontSize: 52 }}>🎾</Text>
           <Text style={{ fontSize: 20, fontWeight: '700', color: C.text }}>No matches yet</Text>
           <Text style={{ fontSize: 13, color: C.muted, textAlign: 'center', maxWidth: 280, lineHeight: 20 }}>Log your first match and your stats, skill chart, and AI coaching will appear here.</Text>
@@ -1739,6 +1831,7 @@ function AppInner() {
   const [isDemo, setIsDemo]   = useState(false);
   const [pending, setPending] = useState(null); // { email, name } during onboarding
   const [tourStep, setTourStep] = useState(null); // null = tour not showing
+  const [profile, setProfile]   = useState({});
   const [authNote, setAuthNote]  = useState(null); // { mode, err } shown on the auth screen
   const recoveryRef = useRef(RECOVERY_IN_URL);
 
@@ -1766,6 +1859,7 @@ function AppInner() {
       if (session) {
         setUser({ email: session.email, name: session.name });
         setMatches(session.matches || []);
+        setProfile(session.profile || {});
         setScreen('app');
       } else {
         setScreen('landing');
@@ -1778,7 +1872,8 @@ function AppInner() {
     if (user && !isDemo) db.saveMatches(matches);
   }, [matches]);
 
-  async function handleAuth({ email, name, matches: m, isNew }) {
+  async function handleAuth({ email, name, matches: m, profile: pr, isNew }) {
+    setProfile(pr || {});
     if (isNew) {
       setPending({ email, name });
       setMatches(m);
@@ -1791,8 +1886,10 @@ function AppInner() {
     }
   }
 
-  async function handleOnboarding(profile) {
-    await db.saveProfile(profile);
+  async function handleOnboarding(p) {
+    const merged = { ...profile, ...p };
+    setProfile(merged);
+    await db.saveProfile(merged);
     setUser({ email: pending.email, name: pending.name });
     setIsDemo(false);
     setPending(null);
@@ -1817,7 +1914,7 @@ function AppInner() {
   async function tourSignup() {
     setTourStep(null);
     await db.signOut();
-    setUser(null); setMatches([]); setIsDemo(false);
+    setUser(null); setMatches([]); setProfile({}); setIsDemo(false);
     setTab('dashboard');
     setScreen('auth');
   }
@@ -1826,14 +1923,20 @@ function AppInner() {
     recoveryRef.current = false;
     if (Platform.OS === 'web' && typeof window !== 'undefined') { try { window.history.replaceState(null, '', window.location.pathname); } catch {} }
     const session = await db.getSession();
-    if (session) { setUser({ email: session.email, name: session.name }); setMatches(session.matches || []); setIsDemo(false); setScreen('app'); }
+    if (session) { setUser({ email: session.email, name: session.name }); setMatches(session.matches || []); setProfile(session.profile || {}); setIsDemo(false); setScreen('app'); }
     else setScreen('auth');
   }
 
   async function logout() {
     await db.signOut();
-    setUser(null); setMatches([]); setIsDemo(false); setTourStep(null);
+    setUser(null); setMatches([]); setProfile({}); setIsDemo(false); setTourStep(null);
     setScreen('landing'); setTab('dashboard');
+  }
+
+  function changeGoal(n) {
+    const next = { ...profile, weeklyGoal: n };
+    setProfile(next);
+    if (!isDemo) db.saveProfile(next);
   }
 
   function addMatch(data) {
@@ -1842,7 +1945,7 @@ function AppInner() {
   }
 
   // ── Render ────────────────────────────────────────────────────────────────
-  const screenProps = { user, matches, isDemo };
+  const screenProps = { user, matches, isDemo, goal: profile.weeklyGoal || 3, onGoal: changeGoal };
 
   if (screen === 'loading') return (
     <SafeAreaProvider>
@@ -1941,6 +2044,8 @@ function AppInner() {
 
 // ─── StyleSheet ───────────────────────────────────────────────────────────────
 const s = StyleSheet.create({
+  goalBtn:     { width: 28, height: 28, borderRadius: 8, backgroundColor: C.surface, borderWidth: 1, borderColor: C.border, alignItems: 'center', justifyContent: 'center' },
+  goalBtnText: { fontSize: 16, fontWeight: '700', color: C.accent, lineHeight: 18 },
   fill:           { flex: 1, backgroundColor: C.bg },
   center:         { justifyContent: 'center', alignItems: 'center' },
 
