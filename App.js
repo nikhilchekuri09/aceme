@@ -1808,6 +1808,57 @@ const COACHES = {
   },
 };
 
+// Row of suggested questions: swipe on phones, arrows + mouse wheel on desktop
+function PromptStrip({ prompts, history, loading, onPick }) {
+  const ref = useRef(null);
+  const [pos, setPos] = useState({ x: 0, w: 0, cw: 0 });
+  const asked = new Set(history.filter(m => m.role === 'user').map(m => m.content));
+  const left = prompts.filter(q => !asked.has(q));
+  const isWeb = Platform.OS === 'web' && !(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(hover: none)').matches); // touch phones just swipe
+  const more = pos.cw > pos.w + 2;
+  const canL = more && pos.x > 4, canR = more && pos.x < pos.cw - pos.w - 4;
+  const go = d => ref.current && ref.current.scrollTo({ x: Math.max(0, pos.x + d), animated: true });
+
+  useEffect(() => {
+    if (!isWeb || !ref.current || !ref.current.getScrollableNode) return;
+    const node = ref.current.getScrollableNode();
+    if (!node) return;
+    const onWheel = e => {
+      if (node.scrollWidth <= node.clientWidth) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { node.scrollLeft += e.deltaY; e.preventDefault(); }
+    };
+    node.addEventListener('wheel', onWheel, { passive: false });
+    return () => node.removeEventListener('wheel', onWheel);
+  }, [isWeb, left.length]);
+
+  if (!left.length) return null;
+  const arrow = (label, onPress, enabled) => (
+    <TouchableOpacity onPress={onPress} disabled={!enabled} accessibilityLabel={label === '‹' ? 'Scroll suggestions left' : 'Scroll suggestions right'}
+      style={{ width: 34, height: 34, borderRadius: 17, borderWidth: 2, borderColor: C.ink, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', opacity: enabled ? 1 : 0.3 }}>
+      <Text style={{ fontSize: 20, fontWeight: '800', color: C.ink, marginTop: -2 }}>{label}</Text>
+    </TouchableOpacity>
+  );
+  return (
+    <View style={{ borderTopWidth: 1, borderTopColor: C.border, backgroundColor: C.bg, paddingTop: 8, flexDirection: 'row', alignItems: 'center' }}>
+      {isWeb && more && <View style={{ paddingLeft: 10 }}>{arrow('‹', () => go(-220), canL)}</View>}
+      <ScrollView
+        ref={ref} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+        style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 12, gap: 8 }} scrollEventThrottle={16}
+        onScroll={e => setPos(p => ({ ...p, x: e.nativeEvent.contentOffset.x }))}
+        onLayout={e => setPos(p => ({ ...p, w: e.nativeEvent.layout.width }))}
+        onContentSizeChange={w => setPos(p => ({ ...p, cw: w }))}
+      >
+        {left.map(q => (
+          <TouchableOpacity key={q} disabled={loading} onPress={() => onPick(q)} style={[s.btnGhost, { opacity: loading ? 0.4 : 1 }]}>
+            <Text style={[s.btnGhostText, { fontSize: 12 }]}>{q}</Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+      {isWeb && more && <View style={{ paddingRight: 10 }}>{arrow('›', () => go(220), canR)}</View>}
+    </View>
+  );
+}
+
 function ChatScreen({ user, matches, isDemo, savedChats, onSaveChats }) {
   const [active, setActive]         = useState('tech');
   const [histories, setHistories]   = useState(() => (isDemo ? { tech: [], moti: [] } : { tech: savedChats?.tech || [], moti: savedChats?.moti || [] }));
@@ -1932,22 +1983,7 @@ function ChatScreen({ user, matches, isDemo, savedChats, onSaveChats }) {
         </ScrollView>
 
         {/* Suggested questions stay available once a conversation exists */}
-        {history.length > 0 && (() => {
-          const asked = new Set(history.filter(m => m.role === 'user').map(m => m.content));
-          const left = coach.prompts.filter(q => !asked.has(q));
-          if (!left.length) return null;
-          return (
-            <View style={{ borderTopWidth: 1, borderTopColor: C.border, backgroundColor: C.bg, paddingTop: 8 }}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 12, gap: 8 }}>
-                {left.map(q => (
-                  <TouchableOpacity key={q} disabled={loading} onPress={() => send(q)} style={[s.btnGhost, { opacity: loading ? 0.4 : 1 }]}>
-                    <Text style={[s.btnGhostText, { fontSize: 12 }]}>{q}</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            </View>
-          );
-        })()}
+        {history.length > 0 && <PromptStrip prompts={coach.prompts} history={history} loading={loading} onPick={send} />}
 
         {/* Input bar */}
         <View style={{ flexDirection: 'row', gap: 10, padding: 12, borderTopWidth: 1, borderTopColor: C.border, backgroundColor: C.bg }}>
