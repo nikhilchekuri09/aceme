@@ -1528,9 +1528,12 @@ function HistoryScreen({ matches, onLog }) {
 }
 
 // ─── Screen: AI Coach (analysis) ─────────────────────────────────────────────
-function CoachScreen({ user, matches, isDemo }) {
-  const [analysis, setAnalysis]   = useState(null);
-  const [loading, setLoading]     = useState(false);
+function CoachScreen({ user, matches, isDemo, reports = [], onSaveReport }) {
+  const [demoReport, setDemoReport] = useState(null);
+  const [errorMsg, setErrorMsg]     = useState('');
+  const [loading, setLoading]       = useState(false);
+  const [fresh, setFresh]           = useState(null);    // id of the report that was just made (animates once)
+  const [open, setOpen]             = useState(null);    // id of the expanded past report
   const matchOnly = matches.filter(m => m.sessionType !== 'practice');
   const wins      = matchOnly.filter(m => m.result === 'W').length;
   const losses    = matchOnly.length - wins;
@@ -1543,47 +1546,83 @@ function CoachScreen({ user, matches, isDemo }) {
   }).join('\n');
 
   async function analyze() {
-    setLoading(true); setAnalysis(null);
-    if (isDemo) { setTimeout(() => { setAnalysis(DEMO_ANALYSIS); setLoading(false); }, 900); return; }
+    setLoading(true); setErrorMsg(''); setDemoReport(null);
+    if (isDemo) { setTimeout(() => { setDemoReport({ id: 'demo', at: new Date().toISOString(), text: DEMO_ANALYSIS, meta: '4W · 1L' }); setFresh('demo'); setLoading(false); }, 900); return; }
     try {
       const text = await callAI(
         'You are a straight-talking tennis coach. Every bullet under 18 words.',
         [{ role: 'user', content: `Sessions:\n${summary}\n\nStats: ${wins}W/${losses}L, 1st:${aFS.toFixed(0)}%, W:${aW.toFixed(0)}, E:${aE.toFixed(0)}\n\n**Insights**\n- [3 data-backed insights]\n\n**Key Weakness**\n- [biggest problem]\n\n**Training Drills**\n- [3 drills with reps]` }],
       );
-      setAnalysis(text);
-    } catch (e) { setAnalysis(`**Error**\n- ${e.message || 'Connection failed.'}`); }
+      const id = String(Date.now());
+      onSaveReport && onSaveReport({ id, at: new Date().toISOString(), text, meta: `${wins}W · ${losses}L` });
+      setFresh(id);
+    } catch (e) { setErrorMsg(e.message || 'Connection failed.'); }
     setLoading(false);
   }
+
+  const list    = isDemo ? (demoReport ? [demoReport] : []) : reports;
+  const latest  = list[0];
+  const past    = list.slice(1);
+  const fmt = iso => { try { const d = new Date(iso); return `${d.toLocaleDateString()} · ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`; } catch { return ''; } };
+  const preview = txt => { const l = String(txt).split('\n').map(x => x.trim()).filter(x => x && !/^\*\*/.test(x)); return (l[0] || '').replace(/^[-•]\s*/, '').slice(0, 90); };
 
   return (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
       <Text style={[s.brandText, { fontSize: 28, marginBottom: 4 }]}>AI Coach</Text>
       <Text style={{ color: C.muted, fontSize: 13, marginBottom: 20 }}>Personalized analysis from your match history</Text>
 
-      {!matchOnly.length ? (
+      {!matchOnly.length && !latest ? (
         <Card style={{ padding: 40, alignItems: 'center' }}>
           <Text style={{ fontSize: 36, marginBottom: 12 }}>🏆</Text>
           <Text style={{ color: C.muted, fontSize: 14, textAlign: 'center' }}>Log at least one match to get coached.</Text>
         </Card>
       ) : (
         <>
-          <Btn label={loading ? 'Analyzing…' : '✦ Get My Analysis'} onPress={analyze} disabled={loading} style={{ marginBottom: 20 }} />
+          {matchOnly.length > 0 && (
+            <Btn label={loading ? 'Analyzing…' : latest ? '✦ Get a New Analysis' : '✦ Get My Analysis'} onPress={analyze} disabled={loading} style={{ marginBottom: 20 }} />
+          )}
+
+          {errorMsg ? (
+            <Card style={{ padding: 18, marginBottom: 14, borderColor: C.danger }}>
+              <Text style={{ color: C.danger, fontSize: 13, fontWeight: '700', marginBottom: 4 }}>Coach error</Text>
+              <Text style={{ color: C.text, fontSize: 13, lineHeight: 19 }}>{errorMsg}</Text>
+            </Card>
+          ) : null}
 
           {loading && (
-            <Card style={{ padding: 24, alignItems: 'center' }}>
+            <Card style={{ padding: 24, alignItems: 'center', marginBottom: 14 }}>
               <Text style={{ fontSize: 28, marginBottom: 8 }}>🎾</Text>
               <Text style={{ color: C.muted, fontSize: 13 }}>Reviewing your game…</Text>
             </Card>
           )}
 
-          {analysis && !loading && (
-            <Card style={{ padding: 22 }}>
+          {latest && !loading && (
+            <Card style={{ padding: 22, marginBottom: 14 }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
-                <Text style={{ fontSize: 10, color: C.accent, fontWeight: '700', letterSpacing: 1, textTransform: 'uppercase' }}>Coach Report</Text>
-                <Text style={{ fontSize: 10, color: C.muted }}>{new Date().toLocaleDateString()}</Text>
+                <Text style={{ fontSize: 10, color: C.accent, fontWeight: '800', letterSpacing: 1, textTransform: 'uppercase' }}>Latest report</Text>
+                <Text style={{ fontSize: 11, color: C.muted, fontWeight: '600' }}>{fmt(latest.at)}{latest.meta ? ` · ${latest.meta}` : ''}</Text>
               </View>
-              <CoachMsg text={analysis} animate />
+              <CoachMsg text={latest.text} animate={fresh === latest.id} />
             </Card>
+          )}
+
+          {past.length > 0 && (
+            <>
+              <SectionLabel>Past reports</SectionLabel>
+              {past.map(r => (
+                <TouchableOpacity key={r.id} activeOpacity={0.8} onPress={() => setOpen(open === r.id ? null : r.id)} style={{ marginBottom: 10 }}>
+                  <Card style={{ padding: 16 }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text style={{ fontSize: 12, color: C.accent, fontWeight: '800' }}>{fmt(r.at)}{r.meta ? ` · ${r.meta}` : ''}</Text>
+                      <Text style={{ fontSize: 16, color: C.ink, fontWeight: '800' }}>{open === r.id ? '−' : '+'}</Text>
+                    </View>
+                    {open === r.id
+                      ? <View style={{ marginTop: 14 }}><CoachMsg text={r.text} /></View>
+                      : <Text numberOfLines={2} style={{ fontSize: 13, color: C.muted, marginTop: 6, lineHeight: 19 }}>{preview(r.text)}</Text>}
+                  </Card>
+                </TouchableOpacity>
+              ))}
+            </>
           )}
         </>
       )}
@@ -1607,15 +1646,28 @@ const COACHES = {
   },
 };
 
-function ChatScreen({ user, matches, isDemo }) {
+function ChatScreen({ user, matches, isDemo, savedChats, onSaveChats }) {
   const [active, setActive]         = useState('tech');
-  const [histories, setHistories]   = useState({ tech: [], moti: [] });
+  const [histories, setHistories]   = useState(() => (isDemo ? { tech: [], moti: [] } : { tech: savedChats?.tech || [], moti: savedChats?.moti || [] }));
+  const histRef = useRef(histories);
+  const [freshKey, setFreshKey]      = useState(null);   // 'coach:index' of the message that should type out
   const [input, setInput]           = useState('');
   const [loading, setLoad]          = useState(false);
   const scrollRef = useRef(null);
   const coach = COACHES[active];
   const history = histories[active];
-  const setHistory = fn => setHistories(p => ({ ...p, [active]: typeof fn === 'function' ? fn(p[active]) : fn }));
+  const setHistoryFor = (key, arr) => {
+    const nextAll = { ...histRef.current, [key]: arr };
+    histRef.current = nextAll;
+    setHistories(nextAll);
+  };
+  const setHistory = arr => setHistoryFor(active, arr);
+  const persist = () => {
+    if (isDemo || !onSaveChats) return;
+    const clean = k => histRef.current[k].filter(m => !String(m.content).startsWith('**Error**')).slice(-30);
+    onSaveChats({ tech: clean('tech'), moti: clean('moti') });
+  };
+  function clearChat() { setHistory([]); persist(); }
 
   const matchOnly = matches.filter(m => m.sessionType !== 'practice');
   const wins = matchOnly.filter(m => m.result === 'W').length;
@@ -1626,21 +1678,25 @@ function ChatScreen({ user, matches, isDemo }) {
   async function send(override) {
     const msg = override ?? input;
     if (!msg.trim()) return;
+    const key = active;
     const next = [...history, { role: 'user', content: msg }];
     setHistory(next); setInput(''); setLoad(true);
     if (isDemo) {
       setTimeout(() => {
-        setHistory([...next, { role: 'assistant', content: DEMO_CHAT[active] }]);
+        setHistoryFor(key, [...next, { role: 'assistant', content: DEMO_CHAT[key] }]);
+        setFreshKey(`${key}:${next.length}`);
         setLoad(false);
         setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
       }, 800);
       return;
     }
     try {
-      const text = await callAI(coach.sys(user.name, sl, hist), next.map(m => ({ role: m.role, content: m.content })));
-      setHistory([...next, { role: 'assistant', content: text }]);
+      const text = await callAI(coach.sys(user.name, sl, hist), next.filter(m => !String(m.content).startsWith('**Error**')).map(m => ({ role: m.role, content: m.content })));
+      setHistoryFor(key, [...next, { role: 'assistant', content: text }]);
+      setFreshKey(`${key}:${next.length}`);
+      persist();
     } catch (e) {
-      setHistory([...next, { role: 'assistant', content: `**Error**\n- ${e.message}` }]);
+      setHistoryFor(key, [...next, { role: 'assistant', content: `**Error**\n- ${e.message}` }]);
     }
     setLoad(false);
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
@@ -1664,6 +1720,11 @@ function ChatScreen({ user, matches, isDemo }) {
 
         {/* Messages */}
         <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={{ padding: 14, gap: 10, paddingBottom: 20 }}>
+          {history.length > 0 && !loading && (
+            <TouchableOpacity onPress={clearChat} style={{ alignSelf: 'center', paddingVertical: 4, paddingHorizontal: 12 }}>
+              <Text style={{ fontSize: 12, color: C.muted, fontWeight: '700' }}>Clear this conversation</Text>
+            </TouchableOpacity>
+          )}
           {history.length === 0 && (
             <View style={{ alignItems: 'center', paddingTop: 40, gap: 12 }}>
               <Text style={{ fontSize: 36 }}>{coach.emoji}</Text>
@@ -1689,7 +1750,7 @@ function ChatScreen({ user, matches, isDemo }) {
               <View style={{ maxWidth: SW * 0.75, padding: 12, borderRadius: 14, backgroundColor: m.role === 'user' ? C.accentGlow : C.surface, borderWidth: 1, borderColor: m.role === 'user' ? C.accent + '66' : coach.borderColor }}>
                 {m.role === 'user'
                   ? <Text style={{ fontSize: 13, color: C.text }}>{m.content}</Text>
-                  : <CoachMsg text={m.content} animate={i === history.length - 1} />
+                  : <CoachMsg text={m.content} animate={freshKey === `${active}:${i}`} />
                 }
               </View>
             </View>
@@ -1873,6 +1934,8 @@ function AppInner() {
   const [pending, setPending] = useState(null); // { email, name } during onboarding
   const [tourStep, setTourStep] = useState(null); // null = tour not showing
   const [profile, setProfile]   = useState({});
+  const profileRef = useRef({});
+  profileRef.current = profile;
   const [authNote, setAuthNote]  = useState(null); // { mode, err } shown on the auth screen
   const recoveryRef = useRef(RECOVERY_IN_URL);
 
@@ -1974,10 +2037,17 @@ function AppInner() {
     setScreen('landing'); setTab('dashboard');
   }
 
-  function changeGoal(n) {
-    const next = { ...profile, weeklyGoal: n };
+  function updateProfile(patch) {
+    const next = { ...profileRef.current, ...patch };
+    profileRef.current = next;
     setProfile(next);
     if (!isDemo) db.saveProfile(next);
+  }
+  function changeGoal(n) { updateProfile({ weeklyGoal: n }); }
+  function saveChats(c) { updateProfile({ chats: c }); }
+  function saveReport(r) {
+    const old = profileRef.current.coachReports || [];
+    updateProfile({ coachReports: [r, ...old].slice(0, 15) });
   }
 
   function addMatch(data) {
@@ -2046,8 +2116,8 @@ function AppInner() {
   const tabScreens = {
     dashboard: <DashboardScreen {...screenProps} onLog={() => setScreen('log')} onLogout={logout} />,
     history:   <HistoryScreen   matches={matches} onLog={() => setScreen('log')} />,
-    coach:     <CoachScreen     user={user} matches={matches} isDemo={isDemo} />,
-    chat:      <ChatScreen      user={user} matches={matches} isDemo={isDemo} />,
+    coach:     <CoachScreen     user={user} matches={matches} isDemo={isDemo} reports={profile.coachReports || []} onSaveReport={saveReport} />,
+    chat:      <ChatScreen      user={user} matches={matches} isDemo={isDemo} savedChats={profile.chats} onSaveChats={saveChats} />,
     video:     <VideoScreen />,
   };
 
