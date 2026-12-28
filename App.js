@@ -16,12 +16,12 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity, TextInput,
   KeyboardAvoidingView, Platform, StyleSheet, Dimensions,
-  Animated, FlatList, Pressable,
+  Animated, FlatList, Pressable, useWindowDimensions,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
-import Svg, { Polygon, Line, Circle, Text as SvgText } from 'react-native-svg';
+import Svg, { Polygon, Polyline, Line, Circle, Text as SvgText } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 
@@ -32,13 +32,17 @@ const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '';
 const API_BASE          = process.env.EXPO_PUBLIC_API_URL           || '';
 const USE_SUPABASE      = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
+// True when the page was opened from a password-reset email link
+const RECOVERY_IN_URL = Platform.OS === 'web' && typeof window !== 'undefined'
+  && /type=recovery/.test((window.location.hash || '') + (window.location.search || ''));
+
 const supabase = USE_SUPABASE
   ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: {
         storage:            AsyncStorage,
         autoRefreshToken:   true,
         persistSession:     true,
-        detectSessionInUrl: false,
+        detectSessionInUrl: Platform.OS === 'web',
       },
     })
   : null;
@@ -146,6 +150,9 @@ const localDb = {
     if (users[email]) { users[email].profile = profile; await writeUsers(users); }
   },
   signOut: async () => { await AsyncStorage.removeItem(LS_SESSION); },
+  sendReset: async () => { throw new Error('Password reset needs an online account.'); },
+  updatePassword: async () => { throw new Error('Password reset needs an online account.'); },
+  getToken: async () => null,
 };
 
 const supaDb = {
@@ -186,6 +193,21 @@ const supaDb = {
       .upsert({ user_id: user.id, profile, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
   },
   signOut: async () => { await supabase.auth.signOut(); },
+  sendReset: async (email) => {
+    const redirectTo = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : undefined;
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
+    if (error) throw new Error(error.message);
+  },
+  updatePassword: async (password) => {
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) throw new Error('This reset link has expired. Request a new one.');
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) throw new Error(error.message);
+  },
+  getToken: async () => {
+    const { data } = await supabase.auth.getSession();
+    return data.session?.access_token || null;
+  },
 };
 
 const db = USE_SUPABASE ? supaDb : localDb;
@@ -206,10 +228,13 @@ function scoreLabel(s) {
 }
 
 // Calls our own server (api/coach.js), which holds the Anthropic key.
+// The server checks the logged-in user's token and enforces a daily limit.
 async function callAI(system, messages) {
+  const token = await db.getToken();
+  if (!token) throw new Error('Log in to use the coach.');
   const res = await fetch(`${API_BASE}/api/coach`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ system, messages }),
   });
   let d;
@@ -217,6 +242,32 @@ async function callAI(system, messages) {
   if (!res.ok || d.error) throw new Error(d.error || 'Coach is unavailable right now.');
   return d.text || 'No response.';
 }
+
+// Demo mode never calls the AI (so strangers cannot spend your credit)
+const DEMO_ANALYSIS = `**Insights**
+- Your serve drives results: 68% or better first serves in all four wins, only 55% in the loss.
+- Wins came with 22 errors or fewer. The loss had 27.
+- You average 23 winners a match, a solid attacking base.
+
+**Key Weakness**
+- When first serve % drops below 60, errors climb and points slip away.
+
+**Training Drills**
+- Serve plus one: 40 serves, attack the first ball. 4 sets of 10.
+- Target serving: 30 serves to the T and 30 wide, track makes.
+- Error cap rallies: cross-court rally to 20 balls with 5 errors max. 6 rounds.
+
+**Want this for your own matches?**
+- Create a free account and your coach analyzes your real matches.`;
+
+const DEMO_CHAT = {
+  tech: `**Demo reply**
+- In this sample data, first serve % is the strongest predictor of winning.
+- Create a free account to chat with this coach about your real matches.`,
+  moti: `**Demo reply**
+- This sample record is 4 wins and 1 loss. That is a great trend to build on.
+- Create a free account and ask your coach anything about your real game.`,
+};
 
 // ─── Reusable UI components ───────────────────────────────────────────────────
 
@@ -436,78 +487,104 @@ function LoadingScreen() {
 
 // ─── Screen: Landing ──────────────────────────────────────────────────────────
 function LandingScreen({ onGetStarted, onDemo }) {
+  const { height } = useWindowDimensions();
+  const compact = height < 760;
   const features = [
-    { icon: '⚡', label: 'Match Tracking', desc: 'Log every match in seconds.' },
+    { icon: '⚡', label: 'Match Tracking',    desc: 'Log every match in seconds.' },
     { icon: '📊', label: 'Performance Stats', desc: 'Visual dashboards & skill radar.' },
-    { icon: '🤖', label: 'AI Coaching', desc: 'Two coaches analyze your game.' },
-    { icon: '💬', label: 'Ask Coach', desc: 'Chat anytime for drills & tips.' },
+    { icon: '🤖', label: 'AI Coaching',       desc: 'Two coaches analyze your game.' },
+    { icon: '💬', label: 'Ask Coach',         desc: 'Chat anytime for drills & tips.' },
   ];
   return (
     <LinearGradient colors={[C.bg, C.surface, C.bg]} style={s.fill}>
-      <ScrollView contentContainerStyle={{ padding: 28, paddingTop: 60, alignItems: 'center' }}>
+      <ScrollView
+        contentContainerStyle={{
+          flexGrow: 1, justifyContent: 'space-evenly', alignItems: 'center',
+          paddingHorizontal: 20, paddingTop: compact ? 10 : 24, paddingBottom: 14,
+        }}
+      >
         {/* Brand */}
-        <View style={{ alignItems: 'center', marginBottom: 32 }}>
-          <Text style={{ fontSize: 52, marginBottom: 8 }}>🎾</Text>
-          <Text style={[s.brandText, { fontSize: 44, marginBottom: 6 }]}>AceME</Text>
+        <View style={{ alignItems: 'center' }}>
+          <Text style={{ fontSize: compact ? 38 : 48, marginBottom: 4 }}>🎾</Text>
+          <Text style={[s.brandText, { fontSize: compact ? 34 : 42, marginBottom: 4 }]}>AceME</Text>
           <View style={s.betaBadge}>
             <Text style={{ fontSize: 10, color: C.accent, fontWeight: '700', letterSpacing: 1 }}>BETA</Text>
           </View>
         </View>
 
         {/* Tagline */}
-        <Text style={{ fontSize: 22, fontWeight: '700', color: C.text, textAlign: 'center', marginBottom: 10, lineHeight: 30 }}>
-          Stop Losing{'\n'}
-          <Text style={{ color: C.accent }}>The Same Way Twice</Text>
-        </Text>
-        <Text style={{ fontSize: 14, color: C.muted, textAlign: 'center', lineHeight: 22, marginBottom: 36, maxWidth: 300 }}>
-          Track matches, spot patterns, and get AI coaching — so you know exactly what to fix.
-        </Text>
+        <View style={{ alignItems: 'center' }}>
+          <Text style={{ fontSize: compact ? 20 : 22, fontWeight: '700', color: C.text, textAlign: 'center', marginBottom: 8, lineHeight: compact ? 27 : 30 }}>
+            Stop Losing{'\n'}
+            <Text style={{ color: C.accent }}>The Same Way Twice</Text>
+          </Text>
+          <Text style={{ fontSize: 14, color: C.muted, textAlign: 'center', lineHeight: 21, maxWidth: 300 }}>
+            Track matches, spot patterns, and get AI coaching, so you know exactly what to fix.
+          </Text>
+        </View>
 
         {/* CTAs */}
-        <Btn label="Start Tracking Free →" onPress={onGetStarted} style={{ width: '100%', marginBottom: 12 }} />
-        <Btn label="Explore Demo First" onPress={onDemo} variant="secondary" style={{ width: '100%', marginBottom: 32 }} />
+        <View style={{ width: '100%' }}>
+          <Btn label="Start Tracking Free →" onPress={onGetStarted} style={{ width: '100%', marginBottom: 10 }} />
+          <Btn label="Explore Demo First" onPress={onDemo} variant="secondary" style={{ width: '100%' }} />
+        </View>
 
         {/* Stats strip */}
-        <Card style={{ flexDirection: 'row', padding: 0, overflow: 'hidden', width: '100%', marginBottom: 32 }}>
+        <Card style={{ flexDirection: 'row', padding: 0, overflow: 'hidden', width: '100%' }}>
           {[{ num: '30s', label: 'to log' }, { num: '2', label: 'coaches' }, { num: '6', label: 'skills' }, { num: '0', label: 'cost' }].map((stat, i) => (
-            <View key={stat.label} style={{ flex: 1, alignItems: 'center', padding: 14, borderRightWidth: i < 3 ? 1 : 0, borderRightColor: C.border }}>
-              <Text style={{ fontWeight: '800', fontSize: 22, color: C.accent, fontVariant: ['tabular-nums'] }}>{stat.num}</Text>
+            <View key={stat.label} style={{ flex: 1, alignItems: 'center', padding: compact ? 9 : 12, borderRightWidth: i < 3 ? 1 : 0, borderRightColor: C.border }}>
+              <Text style={{ fontWeight: '800', fontSize: 20, color: C.accent, fontVariant: ['tabular-nums'] }}>{stat.num}</Text>
               <Text style={{ fontSize: 10, color: C.muted, marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.5 }}>{stat.label}</Text>
             </View>
           ))}
         </Card>
 
         {/* Feature grid */}
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, width: '100%' }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, width: '100%' }}>
           {features.map(f => (
-            <Card key={f.label} style={{ width: (SW - 76) / 2, padding: 16 }}>
-              <Text style={{ fontSize: 22, marginBottom: 6 }}>{f.icon}</Text>
-              <Text style={{ fontSize: 13, fontWeight: '700', color: C.text, marginBottom: 4 }}>{f.label}</Text>
-              <Text style={{ fontSize: 11, color: C.muted, lineHeight: 16 }}>{f.desc}</Text>
+            <Card key={f.label} style={{ width: (SW - 48) / 2, padding: compact ? 10 : 14 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Text style={{ fontSize: 20 }}>{f.icon}</Text>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: C.text, flex: 1 }}>{f.label}</Text>
+              </View>
+              {!compact && <Text style={{ fontSize: 11, color: C.muted, lineHeight: 16, marginTop: 6 }}>{f.desc}</Text>}
             </Card>
           ))}
         </View>
 
-        <Text style={{ fontSize: 11, color: C.muted, marginTop: 28 }}>🔒 Data stays on your device · 🆓 Always free</Text>
+        <Text style={{ fontSize: 11, color: C.muted }}>
+          {USE_SUPABASE ? '🔒 Your data syncs to your account' : '🔒 Data stays on this device'} · 🆓 Always free
+        </Text>
       </ScrollView>
     </LinearGradient>
   );
 }
 
-// ─── Screen: Auth (Login / Signup) ────────────────────────────────────────────
-function AuthScreen({ onAuth, onBack }) {
-  const [mode, setMode]     = useState('login');
+// ─── Screen: Auth (Login / Signup / Forgot password) ──────────────────────────
+function AuthScreen({ onAuth, onBack, initialMode, initialErr }) {
+  const { height } = useWindowDimensions();
+  const compact = height < 760;
+  const [mode, setMode]     = useState(initialMode || 'login');   // login | signup | forgot
   const [name, setName]     = useState('');
   const [email, setEmail]   = useState('');
   const [pw, setPw]         = useState('');
   const [showPw, setShowPw] = useState(false);
-  const [err, setErr]       = useState('');
+  const [err, setErr]       = useState(initialErr || '');
+  const [info, setInfo]     = useState('');
   const [loading, setLoad]  = useState(false);
 
+  function switchMode(m) { setMode(m); setErr(''); setInfo(''); }
+
   async function submit() {
-    setErr(''); setLoad(true);
+    setErr(''); setInfo(''); setLoad(true);
     const em = email.trim().toLowerCase();
     try {
+      if (mode === 'forgot') {
+        if (!em.includes('@')) return setErr('Enter the email you signed up with.');
+        await db.sendReset(em);
+        setInfo('If that email has an account, a reset link is on its way. Check your inbox and spam folder.');
+        return;
+      }
       if (mode === 'signup') {
         if (!name.trim())      return setErr('Enter your name.');
         if (!em.includes('@')) return setErr('Enter a valid email.');
@@ -520,77 +597,136 @@ function AuthScreen({ onAuth, onBack }) {
         onAuth({ ...result, isNew: false });
       }
     } catch (e) {
-      // Map Supabase error messages to friendly ones
       const msg = e.message || '';
       if (msg.includes('already registered')) setErr('Account already exists. Log in instead.');
       else if (msg.includes('Invalid login'))  setErr('Wrong email or password.');
       else if (msg.includes('not confirmed'))  setErr('Check your email to confirm your account.');
+      else if (/rate limit/i.test(msg))        setErr('Too many emails sent right now. Wait a few minutes and try again.');
       else setErr(msg || 'Something went wrong. Try again.');
     } finally { setLoad(false); }
   }
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={s.fill}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 28 }}>
-        <TouchableOpacity onPress={onBack} style={{ marginBottom: 20 }}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: compact ? 20 : 28 }}>
+        <TouchableOpacity onPress={onBack} style={{ marginBottom: compact ? 8 : 20 }}>
           <Text style={{ color: C.muted, fontSize: 13 }}>← Back</Text>
         </TouchableOpacity>
 
         {/* Brand */}
-        <View style={{ alignItems: 'center', marginBottom: 28 }}>
-          <Text style={{ fontSize: 40, marginBottom: 6 }}>🎾</Text>
-          <Text style={[s.brandText, { fontSize: 32 }]}>AceME</Text>
+        <View style={{ alignItems: 'center', marginBottom: compact ? 14 : 28 }}>
+          <Text style={{ fontSize: compact ? 32 : 40, marginBottom: 4 }}>🎾</Text>
+          <Text style={[s.brandText, { fontSize: compact ? 28 : 32 }]}>AceME</Text>
           <Text style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>Tennis Performance Tracker</Text>
         </View>
 
-        {/* Mode toggle */}
-        <View style={s.modeToggle}>
-          {['login', 'signup'].map(m => (
-            <TouchableOpacity key={m} style={[s.modeBtn, mode === m && s.modeBtnActive]} onPress={() => { setMode(m); setErr(''); }}>
-              <Text style={[s.modeBtnText, mode === m && { color: '#060a06' }]}>{m === 'login' ? 'Log In' : 'Sign Up'}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+        {mode === 'forgot' ? (
+          <View style={{ marginBottom: 16 }}>
+            <Text style={{ fontSize: 18, fontWeight: '800', color: C.text, marginBottom: 4 }}>Reset your password</Text>
+            <Text style={{ fontSize: 13, color: C.muted, lineHeight: 19 }}>Enter your email and we will send you a link to choose a new password.</Text>
+          </View>
+        ) : (
+          <View style={s.modeToggle}>
+            {['login', 'signup'].map(m => (
+              <TouchableOpacity key={m} style={[s.modeBtn, mode === m && s.modeBtnActive]} onPress={() => switchMode(m)}>
+                <Text style={[s.modeBtnText, mode === m && { color: '#060a06' }]}>{m === 'login' ? 'Log In' : 'Sign Up'}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
 
-        <Card style={{ padding: 22 }}>
+        <Card style={{ padding: compact ? 18 : 22 }}>
           {mode === 'signup' && (
             <Field label="Your Name" placeholder="First name" value={name} onChangeText={setName} autoCapitalize="words" returnKeyType="next" />
           )}
           <Field label="Email" placeholder="you@example.com" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" returnKeyType="next" />
-          <View style={{ position: 'relative', marginBottom: 14 }}>
-            <Text style={s.label}>Password</Text>
-            <TextInput
-              style={s.input}
-              placeholder={mode === 'signup' ? 'Min 6 characters' : 'Your password'}
-              placeholderTextColor={C.muted}
-              secureTextEntry={!showPw}
-              value={pw}
-              onChangeText={setPw}
-              returnKeyType="done"
-              onSubmitEditing={submit}
-            />
-            <TouchableOpacity style={{ position: 'absolute', right: 12, bottom: 12 }} onPress={() => setShowPw(x => !x)}>
-              <Text style={{ color: C.muted }}>{showPw ? '🙈' : '👁️'}</Text>
+          {mode !== 'forgot' && (
+            <View style={{ position: 'relative', marginBottom: 14 }}>
+              <Text style={s.label}>Password</Text>
+              <TextInput
+                style={s.input}
+                placeholder={mode === 'signup' ? 'Min 6 characters' : 'Your password'}
+                placeholderTextColor={C.muted}
+                secureTextEntry={!showPw}
+                value={pw}
+                onChangeText={setPw}
+                returnKeyType="done"
+                onSubmitEditing={submit}
+              />
+              <TouchableOpacity style={{ position: 'absolute', right: 12, bottom: 12 }} onPress={() => setShowPw(x => !x)}>
+                <Text style={{ color: C.muted }}>{showPw ? '🙈' : '👁️'}</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {mode === 'login' && USE_SUPABASE && (
+            <TouchableOpacity onPress={() => switchMode('forgot')} style={{ alignSelf: 'flex-end', marginBottom: 10, marginTop: -4 }}>
+              <Text style={{ fontSize: 12, color: C.accent, fontWeight: '600' }}>Forgot password?</Text>
             </TouchableOpacity>
-          </View>
+          )}
 
-          {err ? <Text style={{ color: C.danger, fontSize: 12, marginBottom: 10 }}>⚠ {err}</Text> : null}
+          {err  ? <Text style={{ color: C.danger, fontSize: 12, marginBottom: 10 }}>⚠ {err}</Text> : null}
+          {info ? <Text style={{ color: C.accent, fontSize: 12, marginBottom: 10, lineHeight: 18 }}>✓ {info}</Text> : null}
 
-          <Btn label={loading ? '...' : mode === 'login' ? 'Log In' : 'Create Account'} onPress={submit} disabled={loading} style={{ marginTop: 4 }} />
+          <Btn
+            label={loading ? '...' : mode === 'login' ? 'Log In' : mode === 'signup' ? 'Create Account' : 'Send Reset Link'}
+            onPress={submit} disabled={loading} style={{ marginTop: 4 }}
+          />
         </Card>
 
         <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: 16, gap: 4 }}>
-          <Text style={{ fontSize: 13, color: C.muted }}>
-            {mode === 'login' ? 'No account? ' : 'Have an account? '}
-          </Text>
-          <TouchableOpacity onPress={() => { setMode(mode === 'login' ? 'signup' : 'login'); setErr(''); }}>
-            <Text style={{ fontSize: 13, color: C.accent, fontWeight: '700' }}>
-              {mode === 'login' ? 'Sign up free' : 'Log in'}
-            </Text>
-          </TouchableOpacity>
+          {mode === 'forgot' ? (
+            <TouchableOpacity onPress={() => switchMode('login')}>
+              <Text style={{ fontSize: 13, color: C.accent, fontWeight: '700' }}>← Back to log in</Text>
+            </TouchableOpacity>
+          ) : (
+            <>
+              <Text style={{ fontSize: 13, color: C.muted }}>{mode === 'login' ? 'No account? ' : 'Have an account? '}</Text>
+              <TouchableOpacity onPress={() => switchMode(mode === 'login' ? 'signup' : 'login')}>
+                <Text style={{ fontSize: 13, color: C.accent, fontWeight: '700' }}>{mode === 'login' ? 'Sign up free' : 'Log in'}</Text>
+              </TouchableOpacity>
+            </>
+          )}
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
+  );
+}
+
+// ─── Screen: Set a new password (opened from the reset email) ─────────────────
+function ResetPasswordScreen({ onDone, onBack }) {
+  const [pw, setPw]        = useState('');
+  const [pw2, setPw2]      = useState('');
+  const [err, setErr]      = useState('');
+  const [loading, setLoad] = useState(false);
+
+  async function submit() {
+    setErr('');
+    if (pw.length < 6) return setErr('Password must be 6+ characters.');
+    if (pw !== pw2)    return setErr('Passwords do not match.');
+    setLoad(true);
+    try { await db.updatePassword(pw); await onDone(); }
+    catch (e) { setErr(e.message || 'Could not update your password.'); }
+    finally { setLoad(false); }
+  }
+
+  return (
+    <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24 }}>
+      <View style={{ alignItems: 'center', marginBottom: 20 }}>
+        <Text style={{ fontSize: 36, marginBottom: 4 }}>🔑</Text>
+        <Text style={[s.brandText, { fontSize: 26 }]}>New password</Text>
+        <Text style={{ fontSize: 12, color: C.muted, marginTop: 4, textAlign: 'center' }}>Choose a new password for your AceME account.</Text>
+      </View>
+      <Card style={{ padding: 22 }}>
+        <Field label="New password" placeholder="Min 6 characters" value={pw} onChangeText={setPw} secureTextEntry autoCapitalize="none" />
+        <Field label="Confirm password" placeholder="Type it again" value={pw2} onChangeText={setPw2} secureTextEntry autoCapitalize="none" onSubmitEditing={submit} />
+        {err ? <Text style={{ color: C.danger, fontSize: 12, marginBottom: 10 }}>⚠ {err}</Text> : null}
+        <Btn label={loading ? '...' : 'Save New Password'} onPress={submit} disabled={loading} />
+      </Card>
+      <TouchableOpacity onPress={onBack} style={{ marginTop: 16, alignItems: 'center' }}>
+        <Text style={{ fontSize: 13, color: C.muted }}>Back to log in</Text>
+      </TouchableOpacity>
+    </ScrollView>
   );
 }
 
@@ -910,6 +1046,116 @@ function LogScreen({ onSave, onCancel }) {
 }
 
 // ─── Screen: Dashboard ────────────────────────────────────────────────────────
+
+/** Performance score over time (line chart) */
+function TrendChart({ points, width }) {
+  const H = 130, padL = 26, padR = 8, padT = 10, padB = 22;
+  const w = width, iw = w - padL - padR, ih = H - padT - padB;
+  const n = points.length;
+  const x = i => padL + (n === 1 ? iw / 2 : (i / (n - 1)) * iw);
+  const y = v => padT + ih - (Math.max(0, Math.min(100, v)) / 100) * ih;
+  const line = points.map((p, i) => `${x(i)},${y(p.v)}`).join(' ');
+  const fmt = d => { const m = String(d).match(/^\d{4}-(\d{2})-(\d{2})/); return m ? `${+m[1]}/${+m[2]}` : ''; };
+  return (
+    <Svg width={w} height={H}>
+      {[0, 50, 100].map(g => (
+        <React.Fragment key={g}>
+          <Line x1={padL} y1={y(g)} x2={w - padR} y2={y(g)} stroke={C.border} strokeWidth="1" />
+          <SvgText x={padL - 6} y={y(g) + 3} textAnchor="end" fill={C.muted} fontSize="9">{g}</SvgText>
+        </React.Fragment>
+      ))}
+      <Polyline points={line} fill="none" stroke={C.accent} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+      {points.map((p, i) => (
+        <Circle key={i} cx={x(i)} cy={y(p.v)} r="4" fill={p.win ? C.accent : C.danger} stroke={C.bg} strokeWidth="1.5" />
+      ))}
+      {points.map((p, i) => (i === 0 || i === n - 1 || (n > 4 && i === Math.floor((n - 1) / 2))) ? (
+        <SvgText key={'l' + i} x={x(i)} y={H - 6} textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'} fill={C.muted} fontSize="9">{fmt(p.date)}</SvgText>
+      ) : null)}
+    </Svg>
+  );
+}
+
+/** Build the data used by trend chart + share image */
+function trendPoints(matches) {
+  return matches
+    .filter(m => m.sessionType !== 'practice' && m.perfScore != null)
+    .map((m, idx) => ({ v: m.perfScore, date: m.date || '', win: m.result === 'W', idx }))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : b.idx - a.idx));
+}
+
+/** Web only: draw a 1080x1920 stats card and share / download it */
+async function shareStatsImage(name, stat) {
+  if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+  const W = 1080, H = 1920;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  const F = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  const grad = g.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#080c08'); grad.addColorStop(0.5, '#0f180f'); grad.addColorStop(1, '#080c08');
+  g.fillStyle = grad; g.fillRect(0, 0, W, H);
+  const glow = g.createRadialGradient(W / 2, 520, 40, W / 2, 520, 620);
+  glow.addColorStop(0, 'rgba(109,255,74,0.22)'); glow.addColorStop(1, 'rgba(109,255,74,0)');
+  g.fillStyle = glow; g.fillRect(0, 0, W, H);
+  g.textAlign = 'center';
+
+  g.fillStyle = '#6dff4a'; g.font = `800 92px ${F}`; g.fillText('🎾 AceME', W / 2, 190);
+  g.fillStyle = '#a8c4a8'; g.font = `500 38px ${F}`; g.fillText('TENNIS PERFORMANCE TRACKER', W / 2, 250);
+
+  g.fillStyle = '#dff0df'; g.font = `700 64px ${F}`; g.fillText(String(name || 'Player').slice(0, 22), W / 2, 420);
+
+  g.fillStyle = '#6dff4a'; g.font = `900 280px ${F}`; g.fillText(`${stat.winRate}%`, W / 2, 700);
+  g.fillStyle = '#a8c4a8'; g.font = `600 48px ${F}`; g.fillText(`WIN RATE  ·  ${stat.wins}W - ${stat.losses}L`, W / 2, 780);
+
+  const boxes = [
+    { l: '1ST SERVE', v: `${stat.fs}%`, c: '#ffbc4f' },
+    { l: 'AVG WINNERS', v: String(stat.w), c: '#6dff4a' },
+    { l: 'AVG ERRORS', v: String(stat.e), c: '#ff5f5f' },
+    { l: 'AVG SCORE', v: stat.score != null ? String(stat.score) : '-', c: '#4faaff' },
+  ];
+  const bw = 440, bh = 220, gx = 40, x0 = (W - (bw * 2 + gx)) / 2;
+  boxes.forEach((b, i) => {
+    const bx = x0 + (i % 2) * (bw + gx), by = 880 + Math.floor(i / 2) * (bh + gx);
+    g.fillStyle = '#131a13'; g.strokeStyle = '#2a402a'; g.lineWidth = 3;
+    g.beginPath(); g.roundRect ? g.roundRect(bx, by, bw, bh, 28) : g.rect(bx, by, bw, bh); g.fill(); g.stroke();
+    g.fillStyle = '#5a7a5a'; g.font = `700 32px ${F}`; g.fillText(b.l, bx + bw / 2, by + 70);
+    g.fillStyle = b.c; g.font = `900 100px ${F}`; g.fillText(b.v, bx + bw / 2, by + 170);
+  });
+
+  // trend line
+  const pts = stat.trend || [];
+  const tx = 120, tw = W - 240, ty = 1510, th = 210;
+  g.fillStyle = '#5a7a5a'; g.font = `700 32px ${F}`; g.fillText('PERFORMANCE TREND', W / 2, ty - 50);
+  g.strokeStyle = '#1c2b1c'; g.lineWidth = 2;
+  [0, 0.5, 1].forEach(f => { g.beginPath(); g.moveTo(tx, ty + th * f); g.lineTo(tx + tw, ty + th * f); g.stroke(); });
+  if (pts.length >= 2) {
+    const X = i => tx + (i / (pts.length - 1)) * tw;
+    const Y = v => ty + th - (v / 100) * th;
+    g.strokeStyle = '#6dff4a'; g.lineWidth = 8; g.lineJoin = 'round'; g.lineCap = 'round';
+    g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(X(i), Y(p.v)) : g.moveTo(X(i), Y(p.v)))); g.stroke();
+    pts.forEach((p, i) => { g.fillStyle = p.win ? '#6dff4a' : '#ff5f5f'; g.beginPath(); g.arc(X(i), Y(p.v), 14, 0, Math.PI * 2); g.fill(); });
+  } else {
+    g.fillStyle = '#5a7a5a'; g.font = `500 36px ${F}`; g.fillText('Log more matches to see your trend', W / 2, ty + th / 2 + 12);
+  }
+
+  g.fillStyle = '#dff0df'; g.font = `700 46px ${F}`; g.fillText('Track your game free at', W / 2, 1810);
+  g.fillStyle = '#6dff4a'; g.font = `800 52px ${F}`; g.fillText('aceme-iw14.vercel.app', W / 2, 1875);
+
+  const blob = await new Promise(res => cv.toBlob(res, 'image/png'));
+  if (!blob) throw new Error('Could not create the image.');
+  const file = new File([blob], 'aceme-stats.png', { type: 'image/png' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: 'My AceME stats', text: 'My tennis stats on AceME 🎾' });
+      return 'shared';
+    }
+  } catch (e) { if (e && e.name === 'AbortError') return 'cancelled'; }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'aceme-stats.png';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return 'downloaded';
+}
+
 function DashboardScreen({ user, matches, isDemo, onLog, onLogout }) {
   const matchOnly = matches.filter(m => m.sessionType !== 'practice');
   const wins      = matchOnly.filter(m => m.result === 'W').length;
@@ -929,6 +1175,27 @@ function DashboardScreen({ user, matches, isDemo, onLog, onLogout }) {
   const scored = matches.filter(m => m.perfScore != null);
   const avgScore = scored.length ? Math.round(scored.reduce((s, m) => s + m.perfScore, 0) / scored.length) : null;
   const avgSL = avgScore !== null ? scoreLabel(avgScore) : null;
+
+  const trend = trendPoints(matches);
+  const bySurface = [...new Set(matchOnly.map(m => m.surface).filter(Boolean))].map(sf => {
+    const ms = matchOnly.filter(m => m.surface === sf);
+    const w = ms.filter(m => m.result === 'W').length;
+    const sc = ms.filter(m => m.perfScore != null);
+    return { surface: sf, n: ms.length, w, rate: Math.round((w / ms.length) * 100), score: sc.length ? Math.round(sc.reduce((a, m) => a + m.perfScore, 0) / sc.length) : null };
+  }).sort((a, b) => b.n - a.n);
+
+  const [shareMsg, setShareMsg] = useState('');
+  async function share() {
+    setShareMsg('Making your image…');
+    try {
+      const r = await shareStatsImage(user.name, {
+        winRate: Math.round((wins / matchOnly.length) * 100), wins, losses,
+        fs: aFS.toFixed(0), w: aW.toFixed(0), e: aE.toFixed(0), score: avgScore, trend,
+      });
+      setShareMsg(r === 'downloaded' ? 'Saved as aceme-stats.png. Post it anywhere!' : '');
+    } catch (e) { setShareMsg(e.message || 'Could not make the image.'); }
+    setTimeout(() => setShareMsg(''), 4000);
+  }
 
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 24 }}>
@@ -985,6 +1252,37 @@ function DashboardScreen({ user, matches, isDemo, onLog, onLogout }) {
             </Card>
           )}
 
+          {/* Performance trend */}
+          <Card style={{ padding: 18, marginBottom: 14 }}>
+            <SectionLabel>Performance Trend</SectionLabel>
+            {trend.length >= 2 ? (
+              <>
+                <TrendChart points={trend} width={Math.min(SW, MAX_W) - 32 - 36} />
+                <Text style={{ fontSize: 11, color: C.muted, marginTop: 6 }}>
+                  Match score over time · <Text style={{ color: C.accent }}>●</Text> win  <Text style={{ color: C.danger }}>●</Text> loss
+                </Text>
+              </>
+            ) : (
+              <Text style={{ fontSize: 12, color: C.muted, lineHeight: 18 }}>Log 2 or more matches with stats to see your trend.</Text>
+            )}
+          </Card>
+
+          {/* Surface breakdown */}
+          {bySurface.length > 0 && (
+            <Card style={{ padding: 18, marginBottom: 14 }}>
+              <SectionLabel>By Surface</SectionLabel>
+              {bySurface.map(r => (
+                <View key={r.surface} style={{ marginBottom: 12 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 5 }}>
+                    <Text style={{ fontSize: 12, color: C.text, fontWeight: '600' }}>{r.surface}</Text>
+                    <Text style={{ fontSize: 12, color: SC[r.surface] || C.accent, fontWeight: '800' }}>{r.rate}% <Text style={{ color: C.muted, fontWeight: '500' }}>· {r.w}/{r.n} won{r.score != null ? ` · score ${r.score}` : ''}</Text></Text>
+                  </View>
+                  <Bar value={r.rate} max={100} color={SC[r.surface] || C.accent} />
+                </View>
+              ))}
+            </Card>
+          )}
+
           {/* Performance bars */}
           <Card style={{ padding: 18, marginBottom: 14 }}>
             <SectionLabel>Performance Overview</SectionLabel>
@@ -1000,7 +1298,7 @@ function DashboardScreen({ user, matches, isDemo, onLog, onLogout }) {
           </Card>
 
           {/* Recent form */}
-          <Card style={{ padding: 18 }}>
+          <Card style={{ padding: 18, marginBottom: 14 }}>
             <SectionLabel>Recent Form</SectionLabel>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
               {matchOnly.slice(0, 10).map((m, i) => (
@@ -1010,6 +1308,13 @@ function DashboardScreen({ user, matches, isDemo, onLog, onLogout }) {
               ))}
             </View>
           </Card>
+
+          {Platform.OS === 'web' && (
+            <>
+              <Btn label="📤 Share My Stats" onPress={share} variant="secondary" />
+              {shareMsg ? <Text style={{ fontSize: 12, color: C.muted, textAlign: 'center', marginTop: 8 }}>{shareMsg}</Text> : null}
+            </>
+          )}
         </>
       )}
     </ScrollView>
@@ -1090,7 +1395,7 @@ function HistoryScreen({ matches, onLog }) {
 }
 
 // ─── Screen: AI Coach (analysis) ─────────────────────────────────────────────
-function CoachScreen({ user, matches }) {
+function CoachScreen({ user, matches, isDemo }) {
   const [analysis, setAnalysis]   = useState(null);
   const [loading, setLoading]     = useState(false);
   const matchOnly = matches.filter(m => m.sessionType !== 'practice');
@@ -1106,6 +1411,7 @@ function CoachScreen({ user, matches }) {
 
   async function analyze() {
     setLoading(true); setAnalysis(null);
+    if (isDemo) { setTimeout(() => { setAnalysis(DEMO_ANALYSIS); setLoading(false); }, 900); return; }
     try {
       const text = await callAI(
         'You are a straight-talking tennis coach. Every bullet under 18 words.',
@@ -1168,7 +1474,7 @@ const COACHES = {
   },
 };
 
-function ChatScreen({ user, matches }) {
+function ChatScreen({ user, matches, isDemo }) {
   const [active, setActive]         = useState('tech');
   const [histories, setHistories]   = useState({ tech: [], moti: [] });
   const [input, setInput]           = useState('');
@@ -1189,6 +1495,14 @@ function ChatScreen({ user, matches }) {
     if (!msg.trim()) return;
     const next = [...history, { role: 'user', content: msg }];
     setHistory(next); setInput(''); setLoad(true);
+    if (isDemo) {
+      setTimeout(() => {
+        setHistory([...next, { role: 'assistant', content: DEMO_CHAT[active] }]);
+        setLoad(false);
+        setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
+      }, 800);
+      return;
+    }
     try {
       const text = await callAI(coach.sys(user.name, sl, hist), next.map(m => ({ role: m.role, content: m.content })));
       setHistory([...next, { role: 'assistant', content: text }]);
@@ -1425,10 +1739,29 @@ function AppInner() {
   const [isDemo, setIsDemo]   = useState(false);
   const [pending, setPending] = useState(null); // { email, name } during onboarding
   const [tourStep, setTourStep] = useState(null); // null = tour not showing
+  const [authNote, setAuthNote]  = useState(null); // { mode, err } shown on the auth screen
+  const recoveryRef = useRef(RECOVERY_IN_URL);
+
+  // Password-reset email link: Supabase signals it with a PASSWORD_RECOVERY event
+  useEffect(() => {
+    if (!supabase) return;
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') { recoveryRef.current = true; setScreen('reset'); }
+    });
+    return () => data?.subscription?.unsubscribe();
+  }, []);
 
   // Restore session on launch
   useEffect(() => {
     (async () => {
+      // Expired / used reset link
+      if (Platform.OS === 'web' && typeof window !== 'undefined' && /error_code=otp_expired|error=access_denied/.test(window.location.hash || '')) {
+        try { window.history.replaceState(null, '', window.location.pathname); } catch {}
+        setAuthNote({ mode: 'forgot', err: 'That reset link expired. Enter your email to get a new one.' });
+        setScreen('auth');
+        return;
+      }
+      if (recoveryRef.current) { setScreen('reset'); return; }
       const session = await db.getSession();
       if (session) {
         setUser({ email: session.email, name: session.name });
@@ -1489,6 +1822,14 @@ function AppInner() {
     setScreen('auth');
   }
 
+  async function finishReset() {
+    recoveryRef.current = false;
+    if (Platform.OS === 'web' && typeof window !== 'undefined') { try { window.history.replaceState(null, '', window.location.pathname); } catch {} }
+    const session = await db.getSession();
+    if (session) { setUser({ email: session.email, name: session.name }); setMatches(session.matches || []); setIsDemo(false); setScreen('app'); }
+    else setScreen('auth');
+  }
+
   async function logout() {
     await db.signOut();
     setUser(null); setMatches([]); setIsDemo(false); setTourStep(null);
@@ -1525,7 +1866,16 @@ function AppInner() {
     <SafeAreaProvider>
       <SafeAreaView style={[s.fill, { backgroundColor: C.bg }]}>
         <StatusBar style="light" />
-        <AuthScreen onAuth={handleAuth} onBack={() => setScreen('landing')} />
+        <AuthScreen onAuth={handleAuth} onBack={() => { setAuthNote(null); setScreen('landing'); }} initialMode={authNote?.mode} initialErr={authNote?.err} />
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+
+  if (screen === 'reset') return (
+    <SafeAreaProvider>
+      <SafeAreaView style={[s.fill, { backgroundColor: C.bg }]}>
+        <StatusBar style="light" />
+        <ResetPasswordScreen onDone={finishReset} onBack={async () => { recoveryRef.current = false; await db.signOut(); setScreen('auth'); }} />
       </SafeAreaView>
     </SafeAreaProvider>
   );
@@ -1552,8 +1902,8 @@ function AppInner() {
   const tabScreens = {
     dashboard: <DashboardScreen {...screenProps} onLog={() => setScreen('log')} onLogout={logout} />,
     history:   <HistoryScreen   matches={matches} onLog={() => setScreen('log')} />,
-    coach:     <CoachScreen     user={user} matches={matches} />,
-    chat:      <ChatScreen      user={user} matches={matches} />,
+    coach:     <CoachScreen     user={user} matches={matches} isDemo={isDemo} />,
+    chat:      <ChatScreen      user={user} matches={matches} isDemo={isDemo} />,
     video:     <VideoScreen />,
   };
 
