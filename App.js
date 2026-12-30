@@ -930,12 +930,26 @@ const BLANK = {
   practiceFirstServesMade:0, practiceFirstServesAttempted:0,
 };
 
-function LogScreen({ matches = [], onSave, onCancel }) {
+// Turn a saved score string like '6-4, 7-6(5)' back into set boxes
+function parseSets(score) {
+  const out = [];
+  String(score || '').split(/[,;]|\s{2,}/).forEach(part => {
+    const m = part.trim().match(/^(\d{1,2})\s*[-–:]\s*(\d{1,2})/);
+    if (m) out.push({ a: m[1], b: m[2] });
+  });
+  return out.slice(0, 5);
+}
+
+function LogScreen({ matches = [], initial = null, onSave, onDelete, onCancel }) {
+  const editing = !!initial;
   const lastMatch = matches.find(m => m.sessionType !== 'practice');
   const lastPrac  = matches.find(m => m.sessionType === 'practice');
   const recentOpps = [...new Set(matches.filter(m => m.sessionType !== 'practice' && m.opponent).map(m => m.opponent))].slice(0, 4);
 
-  const [form, setForm] = useState(() => ({
+  const [form, setForm] = useState(() => initial ? {
+    ...BLANK, ...initial,
+    practiceFocus: initial.practiceFocus ? [...initial.practiceFocus] : [],
+  } : ({
     ...BLANK,
     result: '',
     surface:  lastMatch?.surface || BLANK.surface,
@@ -944,12 +958,19 @@ function LogScreen({ matches = [], onSave, onCancel }) {
     practiceIntensity: lastPrac?.practiceIntensity || BLANK.practiceIntensity,
     practiceFocus:     lastPrac?.practiceFocus ? [...lastPrac.practiceFocus] : [],
   }));
-  const [sets, setSets]           = useState([{ a: '', b: '' }, { a: '', b: '' }]);
-  const [resultManual, setManual] = useState(false);
-  const [showStats, setShowStats] = useState(false);
+  const [sets, setSets]           = useState(() => {
+    if (!initial) return [{ a: '', b: '' }, { a: '', b: '' }];
+    const ps = parseSets(initial.score);
+    while (ps.length < 2) ps.push({ a: '', b: '' });
+    return ps;
+  });
+  const [setsTouched, setSetsTouched] = useState(false);
+  const [confirmDel, setConfirmDel]   = useState(false);
+  const [resultManual, setManual] = useState(editing);
+  const [showStats, setShowStats] = useState(editing && initial.perfScore != null);
   const [showMore, setShowMore]   = useState(false);
   const [editDate, setEditDate]   = useState(false);
-  const [statsTouched, setTouched] = useState(false);
+  const [statsTouched, setTouched] = useState(editing && initial.perfScore != null);
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const setStat = (k, v) => { set(k, v); setTouched(true); };
@@ -968,7 +989,7 @@ function LogScreen({ matches = [], onSave, onCancel }) {
     else if (setsLost > setsWon) set('result', 'L');
   }, [score]);
 
-  const updateSet = (i, key, text) => setSets(prev => prev.map((x, j) => (j === i ? { ...x, [key]: text.replace(/\D/g, '').slice(0, 2) } : x)));
+  const updateSet = (i, key, text) => { setSetsTouched(true); setSets(prev => prev.map((x, j) => (j === i ? { ...x, [key]: text.replace(/\D/g, '').slice(0, 2) } : x))); };
   const toggleFocus = v => set('practiceFocus',
     form.practiceFocus.includes(v) ? form.practiceFocus.filter(x => x !== v) : [...form.practiceFocus, v],
   );
@@ -981,7 +1002,7 @@ function LogScreen({ matches = [], onSave, onCancel }) {
     if (isPrac) {
       data.result = ''; data.perfScore = null;
     } else {
-      data.score = score; data.gamesWon = gamesWon; data.gamesLost = gamesLost;
+      if (!editing || setsTouched) { data.score = score; data.gamesWon = gamesWon; data.gamesLost = gamesLost; }
       if (!statsTouched) { data.firstServe = 0; data.winners = 0; data.errors = 0; data.aces = 0; data.dfs = 0; }
       data.perfScore = statsTouched ? calcScore(data) : null;
     }
@@ -997,8 +1018,8 @@ function LogScreen({ matches = [], onSave, onCancel }) {
       {/* Header */}
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8 }}>
         <View>
-          <Text style={[s.brandText, { fontSize: 26 }]}>Log session</Text>
-          <Text style={{ color: C.muted, fontSize: 12, fontWeight: '600' }}>About 10 seconds</Text>
+          <Text style={[s.brandText, { fontSize: 26 }]}>{editing ? 'Edit session' : 'Log session'}</Text>
+          <Text style={{ color: C.muted, fontSize: 12, fontWeight: '600' }}>{editing ? 'Change anything, then save' : 'About 10 seconds'}</Text>
         </View>
         <TouchableOpacity onPress={onCancel} style={s.btnGhost}>
           <Text style={s.btnGhostText}>Cancel</Text>
@@ -1006,16 +1027,16 @@ function LogScreen({ matches = [], onSave, onCancel }) {
       </View>
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 120, gap: 14 }} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: editing ? 190 : 120, gap: 14 }} keyboardShouldPersistTaps="handled">
 
           {/* Match / Practice */}
-          <View style={s.modeToggle}>
+          {!editing && <View style={s.modeToggle}>
             {[['match', 'Match'], ['practice', 'Practice']].map(([v, label]) => (
               <TouchableOpacity key={v} style={[s.modeBtn, form.sessionType === v && s.modeBtnActive]} onPress={() => set('sessionType', v)}>
                 <Text style={[s.modeBtnText, form.sessionType === v && { color: C.ink }]}>{label}</Text>
               </TouchableOpacity>
             ))}
-          </View>
+          </View>}
 
           {!isPrac ? (
             <>
@@ -1052,8 +1073,8 @@ function LogScreen({ matches = [], onSave, onCancel }) {
                   </View>
                 ))}
                 <View style={{ flexDirection: 'row', gap: 16, marginTop: 2 }}>
-                  {sets.length < 5 && <TouchableOpacity onPress={() => setSets(p => [...p, { a: '', b: '' }])}><Text style={{ color: C.accent, fontWeight: '800', fontSize: 13 }}>+ Add set</Text></TouchableOpacity>}
-                  {sets.length > 1 && <TouchableOpacity onPress={() => setSets(p => p.slice(0, -1))}><Text style={{ color: C.muted, fontWeight: '700', fontSize: 13 }}>Remove set</Text></TouchableOpacity>}
+                  {sets.length < 5 && <TouchableOpacity onPress={() => { setSetsTouched(true); setSets(p => [...p, { a: '', b: '' }]); }}><Text style={{ color: C.accent, fontWeight: '800', fontSize: 13 }}>+ Add set</Text></TouchableOpacity>}
+                  {sets.length > 1 && <TouchableOpacity onPress={() => { setSetsTouched(true); setSets(p => p.slice(0, -1)); }}><Text style={{ color: C.muted, fontWeight: '700', fontSize: 13 }}>Remove set</Text></TouchableOpacity>}
                 </View>
               </Card>
 
@@ -1073,7 +1094,7 @@ function LogScreen({ matches = [], onSave, onCancel }) {
 
               {/* Setup (prefilled from your last match) */}
               <View>
-                <SectionLabel>Surface{lastMatch ? ' (from your last match)' : ''}</SectionLabel>
+                <SectionLabel>Surface{lastMatch && !editing ? ' (from your last match)' : ''}</SectionLabel>
                 <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
                   {SURFACES.map(o => <TouchableOpacity key={o.value} onPress={() => set('surface', o.value)} style={[chipBox(form.surface === o.value), { flex: 1, alignItems: 'center' }]}><Text style={{ fontSize: 13, fontWeight: '700', color: form.surface === o.value ? C.accent : C.muted }}>{o.value}</Text></TouchableOpacity>)}
                 </View>
@@ -1135,7 +1156,7 @@ function LogScreen({ matches = [], onSave, onCancel }) {
           ) : (
             <>
               <View>
-                <SectionLabel>How long?{lastPrac ? ' (from your last practice)' : ''}</SectionLabel>
+                <SectionLabel>How long?{lastPrac && !editing ? ' (from your last practice)' : ''}</SectionLabel>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
                   {[30, 45, 60, 90, 120].map(v => (
                     <TouchableOpacity key={v} onPress={() => set('practiceDuration', v)} style={chipBox(form.practiceDuration === v)}>
@@ -1214,7 +1235,19 @@ function LogScreen({ matches = [], onSave, onCancel }) {
       {/* Save */}
       <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: 16, paddingBottom: 20, backgroundColor: C.bg }}>
         {!canSave && <Text style={{ textAlign: 'center', fontSize: 12, color: C.muted, fontWeight: '700', marginBottom: 8 }}>Pick Win or Loss to save</Text>}
-        <Btn label={isPrac ? 'Save practice' : 'Save match'} onPress={save} disabled={!canSave} />
+        <Btn label={editing ? 'Save changes' : isPrac ? 'Save practice' : 'Save match'} onPress={save} disabled={!canSave} />
+        {editing && onDelete && (confirmDel ? (
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+            <View style={{ flex: 1 }}><Btn label="Keep it" onPress={() => setConfirmDel(false)} variant="secondary" /></View>
+            <TouchableOpacity onPress={onDelete} style={{ flex: 1, backgroundColor: C.danger, borderRadius: 16, borderWidth: 2, borderColor: C.ink, alignItems: 'center', justifyContent: 'center', paddingVertical: 12 }}>
+              <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 15 }}>Yes, delete</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <TouchableOpacity onPress={() => setConfirmDel(true)} style={{ alignItems: 'center', paddingTop: 12 }}>
+            <Text style={{ color: C.danger, fontWeight: '800', fontSize: 14 }}>Delete this session</Text>
+          </TouchableOpacity>
+        ))}
       </View>
     </View>
   );
@@ -1751,7 +1784,7 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
 }
 
 // ─── Screen: History ──────────────────────────────────────────────────────────
-function HistoryScreen({ matches, onLog }) {
+function HistoryScreen({ matches, onLog, onEdit }) {
   const fmtLabel = v => MATCH_FORMATS.find(f => f.value === v)?.label || v;
 
   return (
@@ -1775,10 +1808,11 @@ function HistoryScreen({ matches, onLog }) {
           data={matches}
           keyExtractor={(_, i) => i.toString()}
           contentContainerStyle={{ padding: 16, gap: 8 }}
-          renderItem={({ item: m }) => {
+          renderItem={({ item: m, index }) => {
             const isPrac = m.sessionType === 'practice';
             const sl = m.perfScore != null ? scoreLabel(m.perfScore) : null;
             return (
+              <TouchableOpacity activeOpacity={onEdit ? 0.7 : 1} onPress={() => onEdit && onEdit(index)} accessibilityLabel={`Edit session ${index + 1}`}>
               <Card style={{ padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 {/* Badge */}
                 <View style={{ width: 40, height: 40, borderRadius: 10, justifyContent: 'center', alignItems: 'center', backgroundColor: isPrac ? 'rgba(109,40,217,0.10)' : m.result === 'W' ? C.accentGlow : 'rgba(198,40,40,0.10)', borderWidth: 1.5, borderColor: isPrac ? C.purple : m.result === 'W' ? C.accent : C.danger }}>
@@ -1814,7 +1848,9 @@ function HistoryScreen({ matches, onLog }) {
                         </View>
                       ))}
                 </View>
+                {onEdit && <Text style={{ fontSize: 22, color: C.muted, fontWeight: '700', marginLeft: -2 }}>›</Text>}
               </Card>
+              </TouchableOpacity>
             );
           }}
         />
@@ -2244,6 +2280,7 @@ function AppInner() {
   const [profile, setProfile]   = useState({});
   const profileRef = useRef({});
   profileRef.current = profile;
+  const [editing, setEditing]   = useState(null); // { index, entry } while editing a past session
   const [saved, setSaved]       = useState(null); // { entry, before } after logging
   const [authNote, setAuthNote]  = useState(null); // { mode, err } shown on the auth screen
   const recoveryRef = useRef(RECOVERY_IN_URL);
@@ -2359,6 +2396,17 @@ function AppInner() {
     updateProfile({ coachReports: [r, ...old].slice(0, 15) });
   }
 
+  function saveEdit(data) {
+    if (!editing) return;
+    setMatches(prev => prev.map((m, i) => (i === editing.index ? data : m)));
+    setEditing(null); setScreen('app'); setTab('history');
+  }
+  function deleteEntry() {
+    if (!editing) return;
+    setMatches(prev => prev.filter((_, i) => i !== editing.index));
+    setEditing(null); setScreen('app'); setTab('history');
+  }
+
   function addMatch(data) {
     setSaved({ entry: data, before: matches });
     setMatches(prev => [data, ...prev]);
@@ -2422,6 +2470,15 @@ function AppInner() {
     </SafeAreaProvider>
   );
 
+  if (screen === 'edit' && editing) return (
+    <SafeAreaProvider>
+      <SafeAreaView style={[s.fill, { backgroundColor: C.bg }]}>
+        <StatusBar style="dark" />
+        <LogScreen matches={matches} initial={editing.entry} onSave={saveEdit} onDelete={deleteEntry} onCancel={() => { setEditing(null); setScreen('app'); setTab('history'); }} />
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+
   if (screen === 'saved' && saved) return (
     <SafeAreaProvider>
       <SafeAreaView style={[s.fill, { backgroundColor: C.bg }]}>
@@ -2438,7 +2495,7 @@ function AppInner() {
   // Main app
   const tabScreens = {
     dashboard: <DashboardScreen {...screenProps} onLog={() => setScreen('log')} onLogout={logout} />,
-    history:   <HistoryScreen   matches={matches} onLog={() => setScreen('log')} />,
+    history:   <HistoryScreen   matches={matches} onLog={() => setScreen('log')} onEdit={isDemo ? null : (i => { setEditing({ index: i, entry: matches[i] }); setScreen('edit'); })} />,
     coach:     <CoachScreen     user={user} matches={matches} isDemo={isDemo} reports={profile.coachReports || []} onSaveReport={saveReport} />,
     chat:      <ChatScreen      user={user} matches={matches} isDemo={isDemo} savedChats={profile.chats} onSaveChats={saveChats} />,
   };
