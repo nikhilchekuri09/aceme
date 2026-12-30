@@ -79,7 +79,7 @@ function mondayOf(d) {
   x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
   return x;
 }
-function goalStats(matches, goal) {
+function goalStats(matches, goal, now = new Date()) {
   const counts = {};
   const dayHit = {};
   matches.forEach(m => {
@@ -88,7 +88,7 @@ function goalStats(matches, goal) {
     counts[wk] = (counts[wk] || 0) + 1;
     dayHit[localISO(d)] = true;
   });
-  const thisMon = mondayOf(new Date());
+  const thisMon = mondayOf(now);
   const thisWeek = counts[localISO(thisMon)] || 0;
   const days = [0, 1, 2, 3, 4, 5, 6].map(i => {
     const d = new Date(thisMon); d.setDate(d.getDate() + i);
@@ -102,6 +102,27 @@ function goalStats(matches, goal) {
     if ((counts[localISO(cur)] || 0) >= goal) streak++; else break;
   }
   return { thisWeek, days, streak };
+}
+
+// Is the weekly goal or streak at risk? Returns { title, text } or null.
+function nudgeFor(matches, goal, now = new Date()) {
+  if (!matches.length) return null;
+  const st = goalStats(matches, goal, now);
+  const need = goal - st.thisWeek;
+  if (need <= 0) return null;
+  const dayIdx = (now.getDay() + 6) % 7;          // Mon = 0
+  const daysLeft = 7 - dayIdx;                    // includes today
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  let last = null;
+  matches.forEach(m => { const d = parseISO(m.date); if (d && (!last || d > last)) last = d; });
+  const since = last ? Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - last) / 86400000) : 0;
+  if (need >= daysLeft) {
+    const head = st.streak > 0 ? `Your ${st.streak}-week streak is on the line` : 'Your weekly goal is slipping';
+    return { title: head, text: daysLeft === 1 ? `Last day of the week. ${plural(need, 'session')} to go.` : `${plural(need, 'session')} to go with ${plural(daysLeft, 'day')} left. Log one today.` };
+  }
+  if (st.streak > 0 && daysLeft <= 3) return { title: `Keep your ${st.streak}-week streak`, text: `${plural(need, 'more session')} by Sunday.` };
+  if (since >= 4) return { title: `It's been ${since} days`, text: 'Played lately? Logging takes about 10 seconds.' };
+  return null;
 }
 
 // ─── Static data ──────────────────────────────────────────────────────────────
@@ -236,7 +257,17 @@ const supaDb = {
     await supabase.from('user_data')
       .upsert({ user_id: user.id, profile, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
   },
-  signOut: async () => { await supabase.auth.signOut(); },
+  signOut: async () => {
+    try { await push.forgetThisDevice(); } catch (e) {}
+    await supabase.auth.signOut();
+  },
+  savePushSub: async (sub, tz) => {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) throw new Error('Log in first.');
+    const { error } = await supabase.from('push_subs').upsert({ endpoint: sub.endpoint, user_id: user.id, sub, tz });
+    if (error) throw new Error('Could not save reminders. Run the push SQL in Supabase.');
+  },
+  removePushSub: async (endpoint) => { await supabase.from('push_subs').delete().eq('endpoint', endpoint); },
   sendReset: async (email) => {
     const redirectTo = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : undefined;
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
@@ -1274,6 +1305,123 @@ function SavedScreen({ entry, before, goal, onDone, onCoach }) {
 // ─── Screen: Dashboard ────────────────────────────────────────────────────────
 
 /** Weekly goal + streak */
+// ── Phone reminders (web push) ──
+const VAPID_PUBLIC = process.env.EXPO_PUBLIC_VAPID_PUBLIC_KEY || '';
+const isIOSWeb = () => Platform.OS === 'web' && typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent);
+const isInstalled = () => {
+  try { return !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; } catch (e) { return false; }
+};
+const b64ToBytes = b64 => {
+  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+};
+const push = {
+  canPush: () => Platform.OS === 'web' && typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window,
+  async current() {
+    if (!this.canPush()) return null;
+    const reg = await navigator.serviceWorker.getRegistration('/');
+    return reg ? reg.pushManager.getSubscription() : null;
+  },
+  async enable() {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error('denied');
+    const reg = await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC) });
+    let tz = 'America/Chicago';
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || tz; } catch (e) {}
+    await db.savePushSub(sub.toJSON(), tz);
+  },
+  async disable() {
+    const sub = await this.current();
+    if (sub) { const ep = sub.endpoint; await sub.unsubscribe(); await db.removePushSub(ep); }
+  },
+  async forgetThisDevice() {
+    const sub = await this.current();
+    if (sub) { const ep = sub.endpoint; await sub.unsubscribe(); await db.removePushSub(ep); }
+  },
+  async test() {
+    const reg = await navigator.serviceWorker.ready;
+    await reg.showNotification('AceME reminders are on', { body: 'You will get a nudge when your weekly goal or streak is at risk.', icon: '/icon-192.png', tag: 'aceme-test' });
+  },
+};
+
+function ReminderCard() {
+  const [state, setState] = useState('checking'); // checking | off | on | denied | ios-install | hidden
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      if (Platform.OS !== 'web' || !USE_SUPABASE || !VAPID_PUBLIC) { live && setState('hidden'); return; }
+      if (isIOSWeb() && !isInstalled()) { live && setState('ios-install'); return; }
+      if (!push.canPush()) { live && setState('hidden'); return; }
+      if (Notification.permission === 'denied') { live && setState('denied'); return; }
+      let sub = null; try { sub = await push.current(); } catch (e) {}
+      live && setState(sub && Notification.permission === 'granted' ? 'on' : 'off');
+    })();
+    return () => { live = false; };
+  }, []);
+  if (state === 'checking' || state === 'hidden') return null;
+
+  const turnOn = async () => {
+    setBusy(true); setMsg('');
+    try { await push.enable(); setState('on'); try { await push.test(); } catch (e) {} }
+    catch (e) { if (e.message === 'denied') { setState('denied'); } else setMsg(e.message || 'Could not turn on reminders.'); }
+    setBusy(false);
+  };
+  const turnOff = async () => { setBusy(true); try { await push.disable(); setState('off'); } catch (e) { setMsg('Could not turn off reminders.'); } setBusy(false); };
+
+  return (
+    <View style={{ backgroundColor: '#FFFFFF', borderRadius: 22, borderWidth: 2, borderColor: C.ink, padding: 14, marginTop: 14 }}>
+      <Text style={{ fontSize: 14, fontWeight: '800', color: C.ink, fontFamily: HEAD }}>Phone reminders</Text>
+      {state === 'ios-install' && <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 4, lineHeight: 18 }}>On iPhone, tap the Share button in Safari, choose Add to Home Screen, then open AceME from your Home Screen and turn reminders on here.</Text>}
+      {state === 'denied' && <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 4, lineHeight: 18 }}>Notifications are blocked for AceME. Allow them in your browser or phone settings, then come back.</Text>}
+      {state === 'off' && (
+        <>
+          <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 4, lineHeight: 18 }}>Get a nudge when your weekly goal or streak is at risk. About one a day at most, and only when you need it.</Text>
+          <View style={{ marginTop: 10 }}><Btn label={busy ? 'Turning on...' : 'Turn on reminders'} onPress={turnOn} disabled={busy} /></View>
+        </>
+      )}
+      {state === 'on' && (
+        <>
+          <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 4, lineHeight: 18 }}>Reminders are on for this device. You will only hear from us when your goal or streak is at risk.</Text>
+          <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
+            <TouchableOpacity onPress={() => push.test().catch(() => setMsg('Could not show a test.'))}><Text style={{ color: C.accent, fontWeight: '800', fontSize: 13 }}>Send a test</Text></TouchableOpacity>
+            <TouchableOpacity onPress={turnOff} disabled={busy}><Text style={{ color: C.muted, fontWeight: '700', fontSize: 13 }}>Turn off</Text></TouchableOpacity>
+          </View>
+        </>
+      )}
+      {msg ? <Text style={{ fontSize: 12, color: C.danger, marginTop: 6 }}>{msg}</Text> : null}
+    </View>
+  );
+}
+
+function NudgeCard({ nudge, onLog }) {
+  const key = 'aceme_nudge_dismissed_v1';
+  const today = localISO(new Date());
+  const [hidden, setHidden] = useState(() => { try { return typeof localStorage !== 'undefined' && localStorage.getItem(key) === today; } catch (e) { return false; } });
+  if (!nudge || hidden) return null;
+  const dismiss = () => { setHidden(true); try { localStorage.setItem(key, today); } catch (e) {} };
+  return (
+    <View style={{ backgroundColor: '#FFFFFF', borderRadius: 22, borderWidth: 2, borderColor: C.ink, padding: 14, marginBottom: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: C.ball, borderWidth: 2, borderColor: C.ink, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ fontSize: 18, fontWeight: '800', color: C.ink }}>!</Text>
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 14, fontWeight: '800', color: C.ink, fontFamily: HEAD }}>{nudge.title}</Text>
+        <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 2, lineHeight: 17 }}>{nudge.text}</Text>
+        <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
+          <TouchableOpacity onPress={onLog}><Text style={{ color: C.accent, fontWeight: '800', fontSize: 13 }}>Log now</Text></TouchableOpacity>
+          <TouchableOpacity onPress={dismiss}><Text style={{ color: C.muted, fontWeight: '700', fontSize: 13 }}>Not today</Text></TouchableOpacity>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 function GoalCard({ stats, goal, onGoal, locked }) {
   const hit = stats.thisWeek >= goal;
   const left = Math.max(0, goal - stats.thisWeek);
@@ -1505,6 +1653,7 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
       </View>
 
       {matchOnly.length > 0 && <HeroCard rate={Math.round((wins / matchOnly.length) * 100)} wins={wins} losses={losses} />}
+      {!isDemo && <NudgeCard nudge={nudgeFor(matches, goal)} onLog={onLog} />}
       <GoalCard stats={gStats} goal={isDemo ? 3 : goal} onGoal={onGoal} locked={isDemo} />
 
       {!matchOnly.length ? (
@@ -1596,6 +1745,7 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
           )}
         </>
       )}
+      {!isDemo && <ReminderCard />}
     </ScrollView>
   );
 }
@@ -2447,6 +2597,13 @@ export default function App() {
       l.id = 'aceme-fonts'; l.rel = 'stylesheet';
       l.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap';
       document.head.appendChild(l);
+    }
+    if (!document.getElementById('aceme-manifest')) {
+      const m = document.createElement('link'); m.id = 'aceme-manifest'; m.rel = 'manifest'; m.href = '/manifest.webmanifest'; document.head.appendChild(m);
+      const a = document.createElement('link'); a.rel = 'apple-touch-icon'; a.href = '/apple-touch-icon.png'; document.head.appendChild(a);
+      [['apple-mobile-web-app-capable', 'yes'], ['mobile-web-app-capable', 'yes'], ['apple-mobile-web-app-title', 'AceME'], ['apple-mobile-web-app-status-bar-style', 'default']].forEach(([n, v]) => {
+        const t = document.createElement('meta'); t.name = n; t.content = v; document.head.appendChild(t);
+      });
     }
     document.body.style.backgroundColor = '#D3DEEB';
     document.body.style.fontFamily = "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
