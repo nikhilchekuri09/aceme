@@ -1,0 +1,12 @@
+# Calls the reminder endpoint every hour so "Did you play today?" nudges go out at each player's chosen time.
+name: AceME hourly reminders
+on:
+  schedule:
+    - cron: '7 * * * *'
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send play-day reminders
+        run: curl -fsS -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "https://aceme-iw14.vercel.app/api/remind?mode=play"
