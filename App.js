@@ -1750,6 +1750,38 @@ const push = {
   },
 };
 
+const HOURS = [[7, '7 AM'], [9, '9 AM'], [12, '12 PM'], [15, '3 PM'], [17, '5 PM'], [18, '6 PM'], [19, '7 PM'], [20, '8 PM'], [21, '9 PM']];
+/** Pick the days you usually play and what time to be asked "Did you play today?" */
+function PlaySchedule({ remind, onRemind }) {
+  const days = (remind && remind.days) || [];
+  const hour = remind && Number.isInteger(remind.hour) ? remind.hour : 19;
+  const save = (d, h) => { fx.tap(); onRemind && onRemind({ days: d, hour: h }); };
+  const toggle = i => save(days.includes(i) ? days.filter(x => x !== i) : [...days, i].sort(), hour);
+  const chip = on => ({ borderRadius: 12, borderWidth: 1, borderColor: on ? C.accent : C.border, backgroundColor: on ? C.accentGlow : '#FFFFFF', alignItems: 'center', justifyContent: 'center' });
+  return (
+    <View style={{ marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: C.border }}>
+      <Text style={{ fontSize: 13, fontWeight: '800', color: C.ink }}>Ask me after I play</Text>
+      <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 2, lineHeight: 17 }}>Pick your usual days and a time. You get a nudge that opens the log screen, unless you already logged that day.</Text>
+      <View style={{ flexDirection: 'row', gap: 6, marginTop: 10 }}>
+        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
+          <TouchableOpacity key={i} accessibilityLabel={`Play day ${['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][i]}`} onPress={() => toggle(i)} style={[chip(days.includes(i)), { flex: 1, height: 38 }]}>
+            <Text style={{ fontSize: 13, fontWeight: '800', color: days.includes(i) ? C.accent : C.muted }}>{d}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      {days.length > 0 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+          {HOURS.map(([h, label]) => (
+            <TouchableOpacity key={h} accessibilityLabel={`Remind at ${label}`} onPress={() => save(days, h)} style={[chip(hour === h), { paddingHorizontal: 12, height: 34 }]}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: hour === h ? C.accent : C.muted }}>{label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      ) : <Text style={{ fontSize: 11, color: C.muted, marginTop: 8 }}>No days picked, so this is off.</Text>}
+    </View>
+  );
+}
+
 /** Setup steps for an iPhone location trigger that opens the log screen */
 function CourtShortcutCard() {
   const [open, setOpen] = useState(false);
@@ -1786,7 +1818,7 @@ function CourtShortcutCard() {
   );
 }
 
-function ReminderCard() {
+function ReminderCard({ remind, onRemind }) {
   const [state, setState] = useState('checking'); // checking | off | on | denied | ios-install | hidden
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -1826,6 +1858,7 @@ function ReminderCard() {
       {state === 'on' && (
         <>
           <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 4, lineHeight: 18 }}>Reminders are on for this device.</Text>
+          <PlaySchedule remind={remind} onRemind={onRemind} />
           <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
             <TouchableOpacity onPress={() => push.test().catch(() => setMsg('Could not show a test.'))}><Text style={{ color: C.accent, fontWeight: '800', fontSize: 13 }}>Send a test</Text></TouchableOpacity>
             <TouchableOpacity onPress={turnOff} disabled={busy}><Text style={{ color: C.muted, fontWeight: '700', fontSize: 13 }}>Turn off</Text></TouchableOpacity>
@@ -2039,7 +2072,7 @@ function TrendBox({ points }) {
   );
 }
 
-function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLogout }) {
+function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLogout, remind, onRemind }) {
   const desk = useDesk();
   const pad = desk ? 24 : 16;
   const GAP = desk ? 20 : 14;
@@ -2203,7 +2236,7 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
           )}
         </>
       )}
-      {!isDemo && <ReminderCard />}
+      {!isDemo && <ReminderCard remind={remind} onRemind={onRemind} />}
       {!isDemo && <CourtShortcutCard />}
     </ScrollView>
   );
@@ -2865,7 +2898,7 @@ function AppInner({ onWide }) {
   }, [screen]);
   const desk = useDesk();
   useLayoutEffect(() => { onWide && onWide(screen === 'app' || (desk && (screen === 'landing' || screen === 'auth' || screen === 'reset'))); }, [screen, desk]);
-  const screenProps = { user, matches, isDemo, goal: profile.weeklyGoal || 3, onGoal: changeGoal };
+  const screenProps = { user, matches, isDemo, goal: profile.weeklyGoal || 3, onGoal: changeGoal, remind: profile.remind, onRemind: r => updateProfile({ remind: r }) };
 
   if (screen === 'loading') return (
     <SafeAreaProvider>
