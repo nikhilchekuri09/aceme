@@ -127,28 +127,28 @@ function nudgeFor(matches, goal, now = new Date()) {
 
 // ─── Static data ──────────────────────────────────────────────────────────────
 const SURFACES = [
-  { label: '☀️ Outdoor Hard', value: 'Outdoor Hard' },
-  { label: '🏠 Indoor Hard',  value: 'Indoor Hard'  },
+  { label: 'Outdoor Hard', value: 'Outdoor Hard' },
+  { label: 'Indoor Hard',  value: 'Indoor Hard'  },
 ];
 const SC = { 'Outdoor Hard': C.info, 'Indoor Hard': C.accent };
 
 const MATCH_FORMATS = [
-  { value: 'standard',  label: 'Standard Sets',    desc: 'Best of 3 sets',      icon: '🎾' },
-  { value: 'short',     label: 'Short Sets',        desc: 'First to 4 games',    icon: '⚡' },
-  { value: 'pro',       label: 'Pro Set',           desc: 'First to 8 games',    icon: '🏆' },
-  { value: 'tiebreak',  label: 'Match Tiebreak',    desc: '10-point tiebreak',   icon: '🎯' },
-  { value: 'champions', label: 'Champions',         desc: 'No-ad / super TB',    icon: '👑' },
+  { value: 'standard',  label: 'Standard Sets',    desc: 'Best of 3 sets' },
+  { value: 'short',     label: 'Short Sets',        desc: 'First to 4 games' },
+  { value: 'pro',       label: 'Pro Set',           desc: 'First to 8 games' },
+  { value: 'tiebreak',  label: 'Match Tiebreak',    desc: '10-point tiebreak' },
+  { value: 'champions', label: 'Champions',         desc: 'No-ad / super TB' },
 ];
 
 const PRACTICE_FOCUSES = [
-  { value: 'serve',        label: '🎾 Serve'        },
-  { value: 'return',       label: '↩️ Return'       },
-  { value: 'groundstroke', label: '💥 Groundstrokes'},
-  { value: 'net',          label: '🕸️ Net Play'     },
-  { value: 'movement',     label: '🏃 Movement'     },
-  { value: 'mental',       label: '🧠 Mental'       },
-  { value: 'match-play',   label: '⚔️ Match Play'   },
-  { value: 'fitness',      label: '💪 Fitness'      },
+  { value: 'serve',        label: 'Serve'        },
+  { value: 'return',       label: 'Return'       },
+  { value: 'groundstroke', label: 'Groundstrokes'},
+  { value: 'net',          label: 'Net Play'     },
+  { value: 'movement',     label: 'Movement'     },
+  { value: 'mental',       label: 'Mental'       },
+  { value: 'match-play',   label: 'Match Play'   },
+  { value: 'fitness',      label: 'Fitness'      },
 ];
 
 const SKILL_LABELS = {
@@ -351,6 +351,33 @@ const DEMO_CHAT = {
 
 
 /** Tennis ball logo mark */
+// Line icons, one consistent style (24 grid, 2px round strokes)
+const ICONS = {
+  plus:         { d: ['M12 5v14M5 12h14'] },
+  check:        { d: ['M5 12.5l4.5 4.5L19 7'] },
+  arrowUp:      { d: ['M12 19V5M6 11l6-6 6 6'] },
+  arrowDown:    { d: ['M12 5v14M6 13l6 6 6-6'] },
+  chevronRight: { d: ['M9 6l6 6-6 6'] },
+  chevronLeft:  { d: ['M15 6l-6 6 6 6'] },
+  chevronUp:    { d: ['M6 15l6-6 6 6'] },
+  chevronDown:  { d: ['M6 9l6 6 6-6'] },
+  share:        { d: ['M12 15V4M7 9l5-5 5 5', 'M5 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5'] },
+  list:         { d: ['M4 6h16M4 12h16M4 18h10'] },
+  chart:        { d: ['M5 20v-9M12 20V5M19 20v-6'] },
+  bolt:         { d: ['M13 2L4 14h7l-1 8 9-12h-7z'] },
+  flag:         { d: ['M5 21V4M5 4h12l-2.5 4L17 12H5'] },
+  sparkle:      { d: ['M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z'] },
+  chat:         { d: ['M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'] },
+};
+function Icon({ name, size = 20, color = C.ink, stroke = 2 }) {
+  const ic = ICONS[name]; if (!ic) return null;
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      {ic.d.map((d, i) => <Path key={i} d={d} stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" />)}
+    </Svg>
+  );
+}
+
 function BallMark({ size = 32 }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 32 32">
@@ -530,12 +557,17 @@ function Field({ label, style: extraStyle, ...props }) {
 }
 
 /** Primary / secondary / ghost button */
-function Btn({ label, onPress, variant = 'primary', disabled, style: extraStyle, textStyle }) {
+function Btn({ label, onPress, variant = 'primary', disabled, style: extraStyle, textStyle, icon }) {
   const vs = { primary: s.btnPrimary, secondary: s.btnSecondary, ghost: s.btnGhost };
   const ts = { primary: s.btnPrimaryText, secondary: s.btnSecondaryText, ghost: s.btnGhostText };
   return (
     <TouchableOpacity onPress={onPress} disabled={disabled} style={[vs[variant], disabled && { opacity: 0.4 }, extraStyle]}>
-      <Text style={[ts[variant], textStyle]}>{label}</Text>
+      {icon ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+          <Icon name={icon} size={18} color={StyleSheet.flatten(ts[variant]).color} />
+          <Text style={[ts[variant], textStyle]}>{label}</Text>
+        </View>
+      ) : <Text style={[ts[variant], textStyle]}>{label}</Text>}
     </TouchableOpacity>
   );
 }
@@ -552,10 +584,10 @@ function SectionLabel({ children }) {
 
 // ─── Bottom Tab Bar ───────────────────────────────────────────────────────────
 const TABS = [
-  { id: 'dashboard', label: 'Home',    icon: '◈' },
-  { id: 'history',   label: 'History', icon: '≡' },
-  { id: 'coach',     label: 'Coach',   icon: '✦' },
-  { id: 'chat',      label: 'Chat',    icon: '◎' },
+  { id: 'dashboard', label: 'Home' },
+  { id: 'history',   label: 'History' },
+  { id: 'coach',     label: 'Coach' },
+  { id: 'chat',      label: 'Chat' },
 ];
 
 function TabIcon({ id, color }) {
@@ -598,7 +630,7 @@ function TabBar({ active, onSelect }) {
 function LoadingScreen() {
   return (
     <View style={[s.fill, s.center]}>
-      <Text style={{ fontSize: 48, marginBottom: 12 }}>🎾</Text>
+      <View style={{ marginBottom: 12 }}><BallMark size={56} /></View>
       <Text style={[s.brandText, { fontSize: 28 }]}>AceME</Text>
     </View>
   );
@@ -639,7 +671,7 @@ function LandingScreen({ onGetStarted, onDemo }) {
         <View style={{ flex: 1, justifyContent: 'space-evenly', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 14, gap: compact ? 12 : 18 }}>
           {/* CTAs */}
           <View>
-            <Btn label="Start Tracking Free →" onPress={onGetStarted} style={{ width: '100%', marginBottom: 10 }} />
+            <Btn label="Start Tracking Free" onPress={onGetStarted} style={{ width: '100%', marginBottom: 10 }} />
             <Btn label="Explore Demo First" onPress={onDemo} variant="secondary" style={{ width: '100%' }} />
           </View>
 
@@ -722,7 +754,7 @@ function AuthScreen({ onAuth, onBack, initialMode, initialErr }) {
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={s.fill}>
       <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: compact ? 20 : 28 }}>
         <TouchableOpacity onPress={onBack} style={{ marginBottom: compact ? 8 : 20 }}>
-          <Text style={{ color: C.muted, fontSize: 13 }}>← Back</Text>
+          <Text style={{ color: C.muted, fontSize: 13 }}>Back</Text>
         </TouchableOpacity>
 
         {/* Brand */}
@@ -766,7 +798,7 @@ function AuthScreen({ onAuth, onBack, initialMode, initialErr }) {
                 onSubmitEditing={submit}
               />
               <TouchableOpacity style={{ position: 'absolute', right: 12, bottom: 12 }} onPress={() => setShowPw(x => !x)}>
-                <Text style={{ color: C.muted }}>{showPw ? '🙈' : '👁️'}</Text>
+                <Text style={{ color: C.accent, fontWeight: '800', fontSize: 12 }}>{showPw ? 'Hide' : 'Show'}</Text>
               </TouchableOpacity>
             </View>
           )}
@@ -777,8 +809,8 @@ function AuthScreen({ onAuth, onBack, initialMode, initialErr }) {
             </TouchableOpacity>
           )}
 
-          {err  ? <Text style={{ color: C.danger, fontSize: 12, marginBottom: 10 }}>⚠ {err}</Text> : null}
-          {info ? <Text style={{ color: C.accent, fontSize: 12, marginBottom: 10, lineHeight: 18 }}>✓ {info}</Text> : null}
+          {err  ? <Text style={{ color: C.danger, fontSize: 12, marginBottom: 10 }}>{err}</Text> : null}
+          {info ? <Text style={{ color: C.accent, fontSize: 12, marginBottom: 10, lineHeight: 18 }}>{info}</Text> : null}
 
           <Btn
             label={loading ? '...' : mode === 'login' ? 'Log In' : mode === 'signup' ? 'Create Account' : 'Send Reset Link'}
@@ -789,7 +821,7 @@ function AuthScreen({ onAuth, onBack, initialMode, initialErr }) {
         <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: 16, gap: 4 }}>
           {mode === 'forgot' ? (
             <TouchableOpacity onPress={() => switchMode('login')}>
-              <Text style={{ fontSize: 13, color: C.accent, fontWeight: '700' }}>← Back to log in</Text>
+              <Text style={{ fontSize: 13, color: C.accent, fontWeight: '700' }}>Back to log in</Text>
             </TouchableOpacity>
           ) : (
             <>
@@ -825,14 +857,14 @@ function ResetPasswordScreen({ onDone, onBack }) {
   return (
     <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24 }}>
       <View style={{ alignItems: 'center', marginBottom: 20 }}>
-        <Text style={{ fontSize: 36, marginBottom: 4 }}>🔑</Text>
+        <View style={{ marginBottom: 8 }}><BallMark size={40} /></View>
         <Text style={[s.brandText, { fontSize: 26 }]}>New password</Text>
         <Text style={{ fontSize: 12, color: C.muted, marginTop: 4, textAlign: 'center' }}>Choose a new password for your AceME account.</Text>
       </View>
       <Card style={{ padding: 22 }}>
         <Field label="New password" placeholder="Min 6 characters" value={pw} onChangeText={setPw} secureTextEntry autoCapitalize="none" />
         <Field label="Confirm password" placeholder="Type it again" value={pw2} onChangeText={setPw2} secureTextEntry autoCapitalize="none" onSubmitEditing={submit} />
-        {err ? <Text style={{ color: C.danger, fontSize: 12, marginBottom: 10 }}>⚠ {err}</Text> : null}
+        {err ? <Text style={{ color: C.danger, fontSize: 12, marginBottom: 10 }}>{err}</Text> : null}
         <Btn label={loading ? '...' : 'Save New Password'} onPress={submit} disabled={loading} />
       </Card>
       <TouchableOpacity onPress={onBack} style={{ marginTop: 16, alignItems: 'center' }}>
@@ -844,10 +876,10 @@ function ResetPasswordScreen({ onDone, onBack }) {
 
 // ─── Screen: Onboarding ───────────────────────────────────────────────────────
 const DURATIONS = [
-  { value: '<1',  label: 'Less than 1 year', icon: '🌱' },
-  { value: '1-3', label: '1–3 years',        icon: '📈' },
-  { value: '3-5', label: '3–5 years',        icon: '🎾' },
-  { value: '5+',  label: '5+ years',         icon: '🏆' },
+  { value: '<1',  label: 'Less than 1 year' },
+  { value: '1-3', label: '1–3 years' },
+  { value: '3-5', label: '3–5 years' },
+  { value: '5+',  label: '5+ years' },
 ];
 
 function OnboardingScreen({ name, onComplete }) {
@@ -869,9 +901,8 @@ function OnboardingScreen({ name, onComplete }) {
             <Text style={[s.sectionTitle, { marginBottom: 16 }]}>How long have you been playing?</Text>
             {DURATIONS.map(d => (
               <TouchableOpacity key={d.value} onPress={() => setDur(d.value)} style={[s.radioRow, dur === d.value && s.radioRowActive]}>
-                <Text style={{ fontSize: 20, marginRight: 12 }}>{d.icon}</Text>
                 <Text style={[{ fontSize: 14, fontWeight: '600', color: C.text }, dur === d.value && { color: C.accent }]}>{d.label}</Text>
-                {dur === d.value && <Text style={{ marginLeft: 'auto', color: C.accent, fontWeight: '800' }}>✓</Text>}
+                {dur === d.value && <View style={{ marginLeft: 'auto' }}><Icon name="check" size={18} color={C.accent} stroke={2.5} /></View>}
               </TouchableOpacity>
             ))}
           </View>
@@ -908,10 +939,10 @@ function OnboardingScreen({ name, onComplete }) {
       </Card>
 
       <View style={{ flexDirection: 'row', gap: 10 }}>
-        {step > 0 && <Btn label="← Back" onPress={() => setStep(p => p - 1)} variant="secondary" style={{ flex: 1 }} />}
+        {step > 0 && <Btn label="Back" onPress={() => setStep(p => p - 1)} variant="secondary" style={{ flex: 1 }} />}
         {step < 2
-          ? <Btn label="Continue →" onPress={() => setStep(p => p + 1)} disabled={!canNext} style={{ flex: 2 }} />
-          : <Btn label="Start Tracking →" onPress={() => onComplete({ duration: dur, utr: utr.trim() || null, skill })} style={{ flex: 2 }} />
+          ? <Btn label="Continue" onPress={() => setStep(p => p + 1)} disabled={!canNext} style={{ flex: 2 }} />
+          : <Btn label="Start Tracking" onPress={() => onComplete({ duration: dur, utr: utr.trim() || null, skill })} style={{ flex: 2 }} />
         }
       </View>
     </ScrollView>
@@ -1122,7 +1153,7 @@ function LogScreen({ matches = [], initial = null, onSave, onDelete, onCancel })
                     <Text style={{ fontSize: 14, fontWeight: '800', color: C.ink }}>Add stats for a performance score</Text>
                     <Text style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>Optional. Winners, errors, 1st serve %</Text>
                   </View>
-                  <Text style={{ fontSize: 20, fontWeight: '800', color: C.ink }}>{showStats ? '−' : '+'}</Text>
+                  <Icon name={showStats ? 'chevronUp' : 'chevronDown'} size={20} />
                 </TouchableOpacity>
                 {showStats && (
                   <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
@@ -1198,7 +1229,7 @@ function LogScreen({ matches = [], initial = null, onSave, onDelete, onCancel })
                     <Text style={{ fontSize: 14, fontWeight: '800', color: C.ink }}>Add details</Text>
                     <Text style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>Optional. Drills, rallies, serves, notes</Text>
                   </View>
-                  <Text style={{ fontSize: 20, fontWeight: '800', color: C.ink }}>{showMore ? '−' : '+'}</Text>
+                  <Icon name={showMore ? 'chevronUp' : 'chevronDown'} size={20} />
                 </TouchableOpacity>
                 {showMore && (
                   <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
@@ -1311,7 +1342,7 @@ function SavedScreen({ entry, before, goal, onDone, onCoach }) {
         {items.map((it, i) => (
           <Card key={i} style={{ padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 20 }}>
             <View style={{ width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: it.up === true ? C.ball : it.up === false ? 'rgba(198,40,40,0.10)' : '#E6EDF6', borderWidth: 2, borderColor: C.ink }}>
-              <Text style={{ fontSize: 15, fontWeight: '800', color: it.up === false ? C.danger : C.ink }}>{it.up === true ? '▲' : it.up === false ? '▼' : '•'}</Text>
+              {it.up === true ? <Icon name="arrowUp" size={18} /> : it.up === false ? <Icon name="arrowDown" size={18} color={C.danger} /> : <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: C.ink }} />}
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 12, color: C.muted, fontWeight: '700' }}>{it.title}</Text>
@@ -1441,7 +1472,7 @@ function NudgeCard({ nudge, onLog }) {
   return (
     <View style={{ backgroundColor: '#FFFFFF', borderRadius: 22, borderWidth: 2, borderColor: C.ink, padding: 14, marginBottom: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: C.ball, borderWidth: 2, borderColor: C.ink, alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ fontSize: 18, fontWeight: '800', color: C.ink }}>!</Text>
+        <Icon name="bolt" size={20} />
       </View>
       <View style={{ flex: 1 }}>
         <Text style={{ fontSize: 14, fontWeight: '800', color: C.ink, fontFamily: HEAD }}>{nudge.title}</Text>
@@ -1476,7 +1507,7 @@ function GoalCard({ stats, goal, onGoal, locked }) {
       <View style={{ flexDirection: 'row', gap: 5, marginTop: 12 }}>
         {DAYS.map((d, i) => (
           <View key={i} style={{ flex: 1, alignItems: 'center', paddingVertical: 7, borderRadius: 10, backgroundColor: stats.days[i] ? C.ink : 'rgba(15,27,45,0.10)' }}>
-            <Text style={{ fontSize: 11, fontWeight: '800', color: stats.days[i] ? C.ball : '#2B3300' }}>{stats.days[i] ? '✓' : d}</Text>
+            {stats.days[i] ? <Icon name="check" size={14} color={C.ball} stroke={3} /> : <Text style={{ fontSize: 11, fontWeight: '800', color: '#2B3300' }}>{d}</Text>}
           </View>
         ))}
       </View>
@@ -1613,7 +1644,7 @@ async function shareStatsImage(name, stat) {
   const file = new File([blob], 'aceme-stats.png', { type: 'image/png' });
   try {
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file], title: 'My AceME stats', text: 'My tennis stats on AceME 🎾' });
+      await navigator.share({ files: [file], title: 'My AceME stats', text: 'My tennis stats on AceME' });
       return 'shared';
     }
   } catch (e) { if (e && e.name === 'AbortError') return 'cancelled'; }
@@ -1681,7 +1712,7 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
         </View>
         <View style={{ gap: 6 }}>
           {isDemo && <View style={{ paddingHorizontal: 10, paddingVertical: 3, backgroundColor: 'rgba(180,83,9,0.10)', borderRadius: 12, borderWidth: 1, borderColor: 'rgba(180,83,9,0.4)' }}><Text style={{ fontSize: 10, color: C.warn, fontWeight: '700' }}>DEMO</Text></View>}
-          <TouchableOpacity onPress={onLogout}><Text style={{ fontSize: 12, color: C.muted }}>Logout →</Text></TouchableOpacity>
+          <TouchableOpacity onPress={onLogout}><Text style={{ fontSize: 12, color: C.muted }}>Logout</Text></TouchableOpacity>
         </View>
       </View>
 
@@ -1691,10 +1722,10 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
 
       {!matchOnly.length ? (
         <View style={{ alignItems: 'center', paddingVertical: 36, gap: 16 }}>
-          <Text style={{ fontSize: 52 }}>🎾</Text>
+          <BallMark size={64} />
           <Text style={{ fontSize: 20, fontWeight: '700', color: C.text }}>No matches yet</Text>
           <Text style={{ fontSize: 13, color: C.muted, textAlign: 'center', maxWidth: 280, lineHeight: 20 }}>Log your first match and your stats, skill chart, and AI coaching will appear here.</Text>
-          <Btn label="Log My First Match →" onPress={onLog} style={{ marginTop: 8 }} />
+          <Btn label="Log my first match" onPress={onLog} style={{ marginTop: 8 }} />
         </View>
       ) : (
         <>
@@ -1772,7 +1803,7 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
 
           {Platform.OS === 'web' && (
             <>
-              <Btn label="📤 Share My Stats" onPress={share} variant="secondary" />
+              <Btn label="Share my stats" icon="share" onPress={share} variant="secondary" />
               {shareMsg ? <Text style={{ fontSize: 12, color: C.muted, textAlign: 'center', marginTop: 8 }}>{shareMsg}</Text> : null}
             </>
           )}
@@ -1799,7 +1830,7 @@ function HistoryScreen({ matches, onLog, onEdit }) {
 
       {matches.length === 0 ? (
         <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12 }}>
-          <Text style={{ fontSize: 36 }}>📋</Text>
+          <Icon name="list" size={40} color={C.muted} />
           <Text style={{ color: C.muted, fontSize: 14 }}>No sessions logged yet</Text>
           <Btn label="Log a Session" onPress={onLog} />
         </View>
@@ -1816,7 +1847,7 @@ function HistoryScreen({ matches, onLog, onEdit }) {
               <Card style={{ padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 {/* Badge */}
                 <View style={{ width: 40, height: 40, borderRadius: 10, justifyContent: 'center', alignItems: 'center', backgroundColor: isPrac ? 'rgba(109,40,217,0.10)' : m.result === 'W' ? C.accentGlow : 'rgba(198,40,40,0.10)', borderWidth: 1.5, borderColor: isPrac ? C.purple : m.result === 'W' ? C.accent : C.danger }}>
-                  <Text style={{ fontSize: isPrac ? 16 : 12, fontWeight: '800', color: isPrac ? C.purple : m.result === 'W' ? C.accent : C.danger }}>{isPrac ? '🏋️' : m.result}</Text>
+                  <Text style={{ fontSize: isPrac ? 16 : 12, fontWeight: '800', color: isPrac ? C.purple : m.result === 'W' ? C.accent : C.danger }}>{isPrac ? 'P' : m.result}</Text>
                 </View>
 
                 {/* Info */}
@@ -1848,7 +1879,7 @@ function HistoryScreen({ matches, onLog, onEdit }) {
                         </View>
                       ))}
                 </View>
-                {onEdit && <Text style={{ fontSize: 22, color: C.muted, fontWeight: '700', marginLeft: -2 }}>›</Text>}
+                {onEdit && <Icon name="chevronRight" size={18} color={C.muted} />}
               </Card>
               </TouchableOpacity>
             );
@@ -1883,7 +1914,7 @@ function CoachScreen({ user, matches, isDemo, reports = [], onSaveReport }) {
     if (isDemo) { setTimeout(() => { setDemoReport({ id: 'demo', at: new Date().toISOString(), text: DEMO_ANALYSIS, meta: '4W · 1L' }); setFresh('demo'); setLoading(false); }, 900); return; }
     try {
       const text = await callAI(
-        'You are a straight-talking tennis coach. Every bullet under 18 words.',
+        'You are a straight-talking tennis coach. Every bullet under 18 words. Plain text only: no emojis, no symbols.',
         [{ role: 'user', content: `Sessions:\n${summary}\n\nStats: ${wins}W/${losses}L${hasStat ? `, 1st:${aFS.toFixed(0)}%, W:${aW.toFixed(0)}, E:${aE.toFixed(0)}` : ''}\n\n**Insights**\n- [3 data-backed insights]\n\n**Key Weakness**\n- [biggest problem]\n\n**Training Drills**\n- [3 drills with reps]` }],
       );
       const id = String(Date.now());
@@ -1906,13 +1937,13 @@ function CoachScreen({ user, matches, isDemo, reports = [], onSaveReport }) {
 
       {!matchOnly.length && !latest ? (
         <Card style={{ padding: 40, alignItems: 'center' }}>
-          <Text style={{ fontSize: 36, marginBottom: 12 }}>🏆</Text>
+          <View style={{ marginBottom: 12 }}><Icon name="sparkle" size={36} color={C.accent} /></View>
           <Text style={{ color: C.muted, fontSize: 14, textAlign: 'center' }}>Log at least one match to get coached.</Text>
         </Card>
       ) : (
         <>
           {matchOnly.length > 0 && (
-            <Btn label={loading ? 'Analyzing…' : latest ? '✦ Get a New Analysis' : '✦ Get My Analysis'} onPress={analyze} disabled={loading} style={{ marginBottom: 20 }} />
+            <Btn label={loading ? 'Analyzing…' : latest ? 'Get a new analysis' : 'Get my analysis'} onPress={analyze} disabled={loading} style={{ marginBottom: 20 }} />
           )}
 
           {errorMsg ? (
@@ -1924,7 +1955,7 @@ function CoachScreen({ user, matches, isDemo, reports = [], onSaveReport }) {
 
           {loading && (
             <Card style={{ padding: 24, alignItems: 'center', marginBottom: 14 }}>
-              <Text style={{ fontSize: 28, marginBottom: 8 }}>🎾</Text>
+              <View style={{ marginBottom: 8 }}><BallMark size={34} /></View>
               <Text style={{ color: C.muted, fontSize: 13 }}>Reviewing your game…</Text>
             </Card>
           )}
@@ -1947,7 +1978,7 @@ function CoachScreen({ user, matches, isDemo, reports = [], onSaveReport }) {
                   <Card style={{ padding: 16 }}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                       <Text style={{ fontSize: 12, color: C.accent, fontWeight: '800' }}>{fmt(r.at)}{r.meta ? ` · ${r.meta}` : ''}</Text>
-                      <Text style={{ fontSize: 16, color: C.ink, fontWeight: '800' }}>{open === r.id ? '−' : '+'}</Text>
+                      <Icon name={open === r.id ? 'chevronUp' : 'chevronDown'} size={18} />
                     </View>
                     {open === r.id
                       ? <View style={{ marginTop: 14 }}><CoachMsg text={r.text} /></View>
@@ -1966,16 +1997,16 @@ function CoachScreen({ user, matches, isDemo, reports = [], onSaveReport }) {
 // ─── Screen: Ask Coach (chat) ─────────────────────────────────────────────────
 const COACHES = {
   tech: {
-    id:'tech', name:'Technical', emoji:'📋', tagline:'Structured · Data-driven',
+    id:'tech', name:'Technical', emoji:'chart', tagline:'Structured · Data-driven',
     color: C.info, bgColor: 'rgba(14,116,144,0.10)', borderColor: 'rgba(14,116,144,0.4)',
     prompts: ['Break down my game from the data','What patterns in my losses?','Give me a practice plan','How do I cut errors?'],
-    sys: (name, sl, hist) => `You are a technical tennis coach. Player: ${name}. Stats: ${sl}. ${hist}. Be precise, max 4 bullets under 20 words.`,
+    sys: (name, sl, hist) => `You are a technical tennis coach. Player: ${name}. Stats: ${sl}. ${hist}. Be precise, max 4 bullets under 20 words. Plain text only: no emojis, no symbols.`,
   },
   moti: {
-    id:'moti', name:'Motivational', emoji:'🔥', tagline:'Encouraging · Real talk',
+    id:'moti', name:'Motivational', emoji:'bolt', tagline:'Encouraging · Real talk',
     color: '#C2410C', bgColor: 'rgba(194,65,12,0.10)', borderColor: 'rgba(194,65,12,0.4)',
     prompts: ['Am I improving over time?','How to play more consistently?','How to stay focused under pressure?','How to enjoy the game more?'],
-    sys: (name, sl, hist) => `You are a motivating tennis coach. Player: ${name}. Stats: ${sl}. ${hist}. Be encouraging, max 4 bullets under 18 words.`,
+    sys: (name, sl, hist) => `You are a motivating tennis coach. Player: ${name}. Stats: ${sl}. ${hist}. Be encouraging, max 4 bullets under 18 words. Plain text only: no emojis, no symbols.`,
   },
 };
 
@@ -2003,15 +2034,15 @@ function PromptStrip({ prompts, history, loading, onPick }) {
   }, [isWeb, left.length]);
 
   if (!left.length) return null;
-  const arrow = (label, onPress, enabled) => (
-    <TouchableOpacity onPress={onPress} disabled={!enabled} accessibilityLabel={label === '‹' ? 'Scroll suggestions left' : 'Scroll suggestions right'}
+  const arrow = (dir, onPress, enabled) => (
+    <TouchableOpacity onPress={onPress} disabled={!enabled} accessibilityLabel={dir === 'left' ? 'Scroll suggestions left' : 'Scroll suggestions right'}
       style={{ width: 34, height: 34, borderRadius: 17, borderWidth: 2, borderColor: C.ink, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', opacity: enabled ? 1 : 0.3 }}>
-      <Text style={{ fontSize: 20, fontWeight: '800', color: C.ink, marginTop: -2 }}>{label}</Text>
+      <Icon name={dir === 'left' ? 'chevronLeft' : 'chevronRight'} size={18} />
     </TouchableOpacity>
   );
   return (
     <View style={{ borderTopWidth: 1, borderTopColor: C.border, backgroundColor: C.bg, paddingTop: 8, flexDirection: 'row', alignItems: 'center' }}>
-      {isWeb && more && <View style={{ paddingLeft: 10 }}>{arrow('‹', () => go(-220), canL)}</View>}
+      {isWeb && more && <View style={{ paddingLeft: 10 }}>{arrow('left', () => go(-220), canL)}</View>}
       <ScrollView
         ref={ref} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
         style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 12, gap: 8 }} scrollEventThrottle={16}
@@ -2025,7 +2056,7 @@ function PromptStrip({ prompts, history, loading, onPick }) {
           </TouchableOpacity>
         ))}
       </ScrollView>
-      {isWeb && more && <View style={{ paddingRight: 10 }}>{arrow('›', () => go(220), canR)}</View>}
+      {isWeb && more && <View style={{ paddingRight: 10 }}>{arrow('right', () => go(220), canR)}</View>}
     </View>
   );
 }
@@ -2094,7 +2125,7 @@ function ChatScreen({ user, matches, isDemo, savedChats, onSaveChats }) {
         <View style={{ flexDirection: 'row', gap: 10, padding: 14, paddingBottom: 8 }}>
           {Object.values(COACHES).map(c => (
             <TouchableOpacity key={c.id} onPress={() => { setActive(c.id); setInput(''); }} style={{ flex:1, flexDirection:'row', alignItems:'center', gap:8, padding:12, borderRadius:12, borderWidth:1.5, borderColor: active===c.id?c.color:C.border, backgroundColor: active===c.id?c.bgColor:C.card }}>
-              <Text style={{ fontSize: 18 }}>{c.emoji}</Text>
+              <Icon name={c.emoji} size={20} color={active === c.id ? c.color : C.muted} />
               <View>
                 <Text style={{ fontSize: 12, fontWeight: '700', color: active === c.id ? c.color : C.text }}>{c.name}</Text>
                 <Text style={{ fontSize: 9, color: C.muted }}>{c.tagline}</Text>
@@ -2112,7 +2143,7 @@ function ChatScreen({ user, matches, isDemo, savedChats, onSaveChats }) {
           )}
           {history.length === 0 && (
             <View style={{ alignItems: 'center', paddingTop: 40, gap: 12 }}>
-              <Text style={{ fontSize: 36 }}>{coach.emoji}</Text>
+              <Icon name={coach.emoji} size={40} color={coach.color} />
               <Text style={{ fontSize: 14, fontWeight: '700', color: coach.color }}>{coach.name} Coach</Text>
               <Text style={{ fontSize: 12, color: C.muted, marginBottom: 16 }}>{matchOnly.length ? 'Ready to talk about your game.' : 'Ask general questions.'}</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
@@ -2129,7 +2160,7 @@ function ChatScreen({ user, matches, isDemo, savedChats, onSaveChats }) {
             <View key={i} style={{ flexDirection: 'row', justifyContent: m.role === 'user' ? 'flex-end' : 'flex-start', alignItems: 'flex-end', gap: 8 }}>
               {m.role === 'assistant' && (
                 <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: coach.bgColor, borderWidth: 1, borderColor: coach.borderColor, justifyContent: 'center', alignItems: 'center' }}>
-                  <Text style={{ fontSize: 14 }}>{coach.emoji}</Text>
+                  <Icon name={coach.emoji} size={15} color={coach.color} />
                 </View>
               )}
               <View style={{ maxWidth: SW * 0.75, padding: 12, borderRadius: 14, backgroundColor: m.role === 'user' ? C.accentGlow : C.surface, borderWidth: 1, borderColor: m.role === 'user' ? C.accent + '66' : coach.borderColor }}>
@@ -2144,7 +2175,7 @@ function ChatScreen({ user, matches, isDemo, savedChats, onSaveChats }) {
           {loading && (
             <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
               <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: coach.bgColor, borderWidth: 1, borderColor: coach.borderColor, justifyContent: 'center', alignItems: 'center' }}>
-                <Text style={{ fontSize: 14 }}>{coach.emoji}</Text>
+                <Icon name={coach.emoji} size={15} color={coach.color} />
               </View>
               <View style={{ padding: 12, borderRadius: 14, backgroundColor: C.surface, borderWidth: 1, borderColor: coach.borderColor }}>
                 <Text style={{ color: C.muted, fontSize: 13 }}>thinking…</Text>
@@ -2184,19 +2215,19 @@ function ChatScreen({ user, matches, isDemo, savedChats, onSaveChats }) {
 
 // ─── Guided demo tour ─────────────────────────────────────────────────────────
 const TOUR = [
-  { icon: '🎾', title: 'Welcome to AceME',
+  { icon: 'ball', title: 'Welcome to AceME',
     body: 'AceME is a tennis performance tracker. Log your matches and practices, see what is working, and get AI coaching to fix what is not. Quick tour: 6 taps.' },
-  { icon: '➕', title: '1. Log your stats', tab: 'dashboard', place: 'top',
+  { icon: 'plus', title: '1. Log your stats', tab: 'dashboard', place: 'top',
     body: 'After every match or practice, tap + Log. It takes about 30 seconds: score, winners, errors, first serve %.' },
-  { icon: '📊', title: '2. See your game', tab: 'dashboard', place: 'bottom', idx: 0,
+  { icon: 'chart', title: '2. See your game', tab: 'dashboard', place: 'bottom', idx: 0,
     body: 'Home shows your win rate, serve %, and a skill radar so you can spot weak spots fast.' },
-  { icon: '📅', title: '3. Match history', tab: 'history', place: 'bottom', idx: 1,
+  { icon: 'list', title: '3. Match history', tab: 'history', place: 'bottom', idx: 1,
     body: 'Every match and practice you logged, in one list. Look back at what you did and how it went.' },
-  { icon: '🧠', title: '4. Get coach feedback', tab: 'coach', place: 'bottom', idx: 2,
+  { icon: 'sparkle', title: '4. Get coach feedback', tab: 'coach', place: 'bottom', idx: 2,
     body: 'Tap Get My Analysis. A Technical coach and a Motivational coach break down your matches.' },
-  { icon: '💬', title: '5. Ask the coach anything', tab: 'chat', place: 'bottom', idx: 3,
+  { icon: 'chat', title: '5. Ask the coach anything', tab: 'chat', place: 'bottom', idx: 3,
     body: 'Chat about drills, strategy, or a tough loss. Your coach knows your match history.' },
-  { icon: '🚀', title: 'Ready to track your game?', final: true,
+  { icon: 'flag', title: 'Ready to track your game?', final: true,
     body: 'You are looking at sample data. Make a free account to track your own matches.' },
 ];
 
@@ -2220,17 +2251,17 @@ function TourOverlay({ step, onNext, onSkip, onSignup }) {
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.5)' }]}>
       {isTop && (
-        <Animated.Text style={{
-          position: 'absolute', top: 50, right: 36, fontSize: 36, color: C.ball,
+        <Animated.View style={{
+          position: 'absolute', top: 50, right: 36,
           opacity, transform: [{ translateY: shift }],
-        }}>▲</Animated.Text>
+        }}><Icon name="arrowUp" size={36} color={C.ball} stroke={3} /></Animated.View>
       )}
       {isBottom && (
-        <Animated.Text style={{
-          position: 'absolute', bottom: 70, left: `${12.5 + 25 * t.idx}%`, marginLeft: -15,
-          fontSize: 36, color: C.ball, opacity,
+        <Animated.View style={{
+          position: 'absolute', bottom: 70, left: `${12.5 + 25 * t.idx}%`, marginLeft: -18,
+          opacity,
           transform: [{ translateY: Animated.multiply(shift, -1) }],
-        }}>▼</Animated.Text>
+        }}><Icon name="arrowDown" size={36} color={C.ball} stroke={3} /></Animated.View>
       )}
 
       <View style={[
@@ -2238,7 +2269,9 @@ function TourOverlay({ step, onNext, onSkip, onSignup }) {
         isTop ? { top: 108 } : isBottom ? { bottom: 125 } : { top: '30%' },
       ]}>
         <View style={{ backgroundColor: C.card, borderRadius: 24, borderWidth: 2, borderColor: C.ink, padding: 18 }}>
-          <Text style={{ fontSize: 28, marginBottom: 6 }}>{t.icon}</Text>
+          <View style={{ marginBottom: 10 }}>{t.icon === 'ball' ? <BallMark size={40} /> : (
+            <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: C.ball, borderWidth: 2, borderColor: C.ink, alignItems: 'center', justifyContent: 'center' }}><Icon name={t.icon} size={22} /></View>
+          )}</View>
           <Text style={{ color: C.accent, fontSize: 18, fontWeight: '800', marginBottom: 6 }}>{t.title}</Text>
           <Text style={{ color: C.text, fontSize: 14, lineHeight: 21, marginBottom: 14 }}>{t.body}</Text>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -2258,7 +2291,7 @@ function TourOverlay({ step, onNext, onSkip, onSignup }) {
                 </>
               ) : (
                 <TouchableOpacity onPress={onNext} style={[s.btnPrimary, { paddingVertical: 9, paddingHorizontal: 18 }]}>
-                  <Text style={[s.btnPrimaryText, { fontSize: 13 }]}>Next →</Text>
+                  <Text style={[s.btnPrimaryText, { fontSize: 13 }]}>Next</Text>
                 </TouchableOpacity>
               )}
             </View>
