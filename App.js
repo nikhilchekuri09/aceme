@@ -71,6 +71,89 @@ const SHADOW = Platform.select({
 });
 function useDesk() { return useWindowDimensions().width >= BREAK; }
 
+// ─── Sound + haptic feedback (Web Audio + Vibration API, no audio files) ──────
+// One lazily created AudioContext, unlocked on the first tap so iOS Safari allows audio.
+// Note: iOS Safari does not support navigator.vibrate, so iPhones get the sound only.
+const fx = (() => {
+  const KEY = 'aceme_sound_v1';
+  const web = Platform.OS === 'web' && typeof window !== 'undefined';
+  let ctx = null;
+  let enabled = true;
+  const subs = new Set();
+  try { if (web && window.localStorage.getItem(KEY) === '0') enabled = false; } catch (e) {}
+
+  function audio() {
+    if (!web) return null;
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { ctx = new AC(); } catch (e) { return null; }
+    }
+    if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) {} }
+    return ctx;
+  }
+  function unlock() {
+    const c = audio(); if (!c) return;
+    try { const b = c.createBuffer(1, 1, 22050); const src = c.createBufferSource(); src.buffer = b; src.connect(c.destination); src.start(0); } catch (e) {}
+  }
+  // one oscillator note with a fast attack and exponential decay
+  function note(c, { freq, at = 0, dur = 0.12, type = 'sine', gain = 0.15, endFreq }) {
+    const t = c.currentTime + at;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (endFreq) o.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(c.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  function buzz(p) { try { if (web && navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
+  function play(fn, vib) {
+    if (!enabled) return;
+    buzz(vib);
+    const c = audio(); if (!c) return;
+    try { fn(c); } catch (e) {}
+  }
+  return {
+    get enabled() { return enabled; },
+    unlock,
+    // crisp 12ms soft click: a short triangle blip plus a hint of noise
+    tap() {
+      play(c => {
+        note(c, { freq: 1500, dur: 0.012, type: 'triangle', gain: 0.15, endFreq: 900 });
+        const n = Math.floor(c.sampleRate * 0.008), buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0);
+        for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+        const src = c.createBufferSource(), g = c.createGain();
+        src.buffer = buf; g.gain.value = 0.04; src.connect(g); g.connect(c.destination); src.start();
+      }, 8);
+    },
+    // warm rising two-note chime, C5 then G5
+    success() {
+      play(c => {
+        note(c, { freq: 523.25, at: 0,    dur: 0.18, type: 'sine', gain: 0.15 });
+        note(c, { freq: 783.99, at: 0.09, dur: 0.22, type: 'sine', gain: 0.15 });
+      }, [15, 40, 20]);
+    },
+    // soft pop/ping
+    aiReady() {
+      play(c => { note(c, { freq: 1175, dur: 0.16, type: 'sine', gain: 0.12, endFreq: 880 }); }, 12);
+    },
+    toggle() {
+      enabled = !enabled;
+      try { window.localStorage.setItem(KEY, enabled ? '1' : '0'); } catch (e) {}
+      subs.forEach(f => f(enabled));
+      if (enabled) { unlock(); this.tap(); }
+    },
+    subscribe(f) { subs.add(f); return () => subs.delete(f); },
+  };
+})();
+function useSound() {
+  const [on, setOn] = useState(fx.enabled);
+  useEffect(() => fx.subscribe(setOn), []);
+  return [on, () => fx.toggle()];
+}
+
 /** Lays children side by side on desktop (equal widths), stacked on phones */
 function Row({ desk, gap = 20, children }) {
   const kids = React.Children.toArray(children).filter(Boolean);
@@ -386,6 +469,8 @@ const ICONS = {
   flag:         { d: ['M5 21V4M5 4h12l-2.5 4L17 12H5'] },
   sparkle:      { d: ['M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z'] },
   chat:         { d: ['M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'] },
+  volume2:      { d: ['M11 5L6 9H2v6h4l5 4z', 'M15.5 8.5a5 5 0 0 1 0 7', 'M18.5 5.5a9 9 0 0 1 0 13'] },
+  volumeX:      { d: ['M11 5L6 9H2v6h4l5 4z', 'M22 9l-6 6M16 9l6 6'] },
 };
 function Icon({ name, size = 20, color = C.ink, stroke = 2 }) {
   const ic = ICONS[name]; if (!ic) return null;
@@ -425,7 +510,7 @@ function Stepper({ label, value, onChange, min = 0, max = 999, unit = '' }) {
     <View>
       {label && <Text style={s.label}>{label}</Text>}
       <View style={s.stepperRow}>
-        <TouchableOpacity style={s.stepBtn} onPress={() => onChange(clamp(value - 1))}>
+        <TouchableOpacity style={s.stepBtn} onPress={() => { fx.tap(); onChange(clamp(value - 1)); }}>
           <Text style={s.stepBtnText}>−</Text>
         </TouchableOpacity>
         <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
@@ -438,7 +523,7 @@ function Stepper({ label, value, onChange, min = 0, max = 999, unit = '' }) {
           />
           {unit ? <Text style={{ fontSize: 14, fontWeight: '800', color: C.text }}>{unit}</Text> : null}
         </View>
-        <TouchableOpacity style={s.stepBtn} onPress={() => onChange(clamp(value + 1))}>
+        <TouchableOpacity style={s.stepBtn} onPress={() => { fx.tap(); onChange(clamp(value + 1)); }}>
           <Text style={s.stepBtnText}>+</Text>
         </TouchableOpacity>
       </View>
@@ -682,7 +767,7 @@ function TabBar({ active, onSelect }) {
             key={t.id}
             accessibilityLabel={t.label}
             style={[s.tabItem, on && { backgroundColor: C.ball }]}
-            onPress={() => onSelect(t.id)}
+            onPress={() => { if (t.id !== active) fx.tap(); onSelect(t.id); }}
           >
             <TabIcon id={t.id} color={on ? C.ink : '#D5DEEA'} />
             {on && <Text style={s.tabLabel}>{t.label}</Text>}
@@ -693,6 +778,17 @@ function TabBar({ active, onSelect }) {
   );
 }
 
+/** One-tap mute for sound and haptics */
+function SoundToggle() {
+  const [on, toggle] = useSound();
+  return (
+    <TouchableOpacity onPress={toggle} accessibilityLabel={on ? 'Mute sounds' : 'Unmute sounds'} accessibilityRole="button"
+      style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: C.border, alignItems: 'center', justifyContent: 'center', ...SHADOW }}>
+      <Icon name={on ? 'volume2' : 'volumeX'} size={18} color={on ? C.ink : C.muted} />
+    </TouchableOpacity>
+  );
+}
+
 /** Desktop navigation that lives in the top bar */
 function TopNav({ active, onSelect }) {
   return (
@@ -700,7 +796,7 @@ function TopNav({ active, onSelect }) {
       {TABS.map(t => {
         const on = active === t.id;
         return (
-          <TouchableOpacity key={t.id} accessibilityLabel={t.label} onPress={() => onSelect(t.id)} style={[s.topNavItem, on && { backgroundColor: C.ball }]}>
+          <TouchableOpacity key={t.id} accessibilityLabel={t.label} onPress={() => { if (t.id !== active) fx.tap(); onSelect(t.id); }} style={[s.topNavItem, on && { backgroundColor: C.ball }]}>
             <TabIcon id={t.id} color={on ? C.ink : C.textSoft} />
             <Text style={[s.topNavText, { color: on ? C.ink : C.textSoft }]}>{t.label}</Text>
           </TouchableOpacity>
@@ -723,6 +819,7 @@ function LoadingScreen() {
 // ─── Screen: Landing ──────────────────────────────────────────────────────────
 function LandingScreen({ onGetStarted, onDemo }) {
   const { height } = useWindowDimensions();
+  const desk = useDesk();
   const compact = height < 760;
   const features = [
     { label: 'Log matches',   desc: 'Result, score, opponent. About 10 seconds.' },
@@ -730,6 +827,60 @@ function LandingScreen({ onGetStarted, onDemo }) {
     { label: 'Two coaches',   desc: 'One technical, one motivational. Both read your history.' },
     { label: 'Ask anything', desc: 'Chat about drills, tactics, or a bad loss.' },
   ];
+  const stats = [{ num: '10s', label: 'to log' }, { num: '2', label: 'coaches' }, { num: '6', label: 'skills' }, { num: '$0', label: 'cost' }];
+  const foot = `${USE_SUPABASE ? 'Your data syncs to your account' : 'Data stays on this device'} · Free to use`;
+
+  // Desktop: full-width hero, buttons side by side, features in one row
+  if (desk) {
+    return (
+      <View style={s.fill}>
+        <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
+          <View style={{ backgroundColor: C.accent, borderBottomLeftRadius: 48, borderBottomRightRadius: 48, paddingHorizontal: 24, paddingTop: compact ? 36 : 64, paddingBottom: compact ? 40 : 64, alignItems: 'center', overflow: 'hidden' }}>
+            <CourtLines inset={16} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8 }}>
+              <BallMark size={48} />
+              <Text style={[s.brandText, { fontSize: 48, color: '#FFFFFF' }]}>AceME</Text>
+            </View>
+            <View style={[s.betaBadge, { marginBottom: compact ? 16 : 28 }]}>
+              <Text style={{ fontSize: 10, color: C.ink, fontWeight: '800', letterSpacing: 1 }}>BETA</Text>
+            </View>
+            <Text style={{ fontSize: compact ? 40 : 56, fontWeight: '700', color: '#FFFFFF', textAlign: 'center', lineHeight: compact ? 46 : 62, fontFamily: HEAD, letterSpacing: -1.5 }}>
+              Figure out why{'\n'}
+              <Text style={{ color: C.ball }}>you keep losing.</Text>
+            </Text>
+            <Text style={{ fontSize: 18, color: '#DCE8FA', textAlign: 'center', lineHeight: 27, maxWidth: 520, marginTop: 14 }}>
+              Log your matches, see your patterns, and get coaching based on your actual numbers.
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 14, marginTop: compact ? 22 : 34 }}>
+              <Btn label="Get started free" onPress={onGetStarted} style={{ minWidth: 220 }} />
+              <Btn label="Try the demo" onPress={onDemo} variant="secondary" style={{ minWidth: 180 }} />
+            </View>
+          </View>
+
+          <View style={[WRAP, { paddingHorizontal: 24, paddingTop: compact ? 28 : 44, paddingBottom: 32, gap: compact ? 20 : 28 }]}>
+            <Card style={{ flexDirection: 'row', padding: 0, overflow: 'hidden', maxWidth: 720, width: '100%', alignSelf: 'center' }}>
+              {stats.map((stat, i) => (
+                <View key={stat.label} style={{ flex: 1, alignItems: 'center', padding: 16, borderRightWidth: i < 3 ? 1 : 0, borderRightColor: C.border }}>
+                  <Text style={{ fontWeight: '700', fontSize: 26, color: C.accent, fontVariant: ['tabular-nums'], fontFamily: HEAD }}>{stat.num}</Text>
+                  <Text style={{ fontSize: 11, color: C.muted, marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: '700' }}>{stat.label}</Text>
+                </View>
+              ))}
+            </Card>
+            <View style={{ flexDirection: 'row', gap: 16 }}>
+              {features.map(f => (
+                <Card key={f.label} style={{ flex: 1, padding: 20, borderRadius: 20 }}>
+                  <Text style={{ fontSize: 15, fontWeight: '800', color: C.ink }}>{f.label}</Text>
+                  <Text style={{ fontSize: 13, color: C.muted, lineHeight: 19, marginTop: 6 }}>{f.desc}</Text>
+                </Card>
+              ))}
+            </View>
+            <Text style={{ fontSize: 12, color: C.muted, textAlign: 'center', fontWeight: '600' }}>{foot}</Text>
+          </View>
+        </ScrollView>
+      </View>
+    );
+  }
+
   return (
     <View style={s.fill}>
       <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
@@ -788,9 +939,35 @@ function LandingScreen({ onGetStarted, onDemo }) {
   );
 }
 
+/** Desktop: blue brand panel on the left, the form on the right. Phones: just the form. */
+function AuthShell({ children }) {
+  const desk = useDesk();
+  if (!desk) return children;
+  return (
+    <View style={{ flex: 1, flexDirection: 'row' }}>
+      <View style={{ flex: 1, backgroundColor: C.accent, borderTopRightRadius: 48, borderBottomRightRadius: 48, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', padding: 48 }}>
+        <CourtLines inset={16} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 28 }}>
+          <BallMark size={48} />
+          <Text style={[s.brandText, { fontSize: 44, color: '#FFFFFF' }]}>AceME</Text>
+        </View>
+        <Text style={{ fontSize: 44, fontWeight: '700', color: '#FFFFFF', textAlign: 'center', lineHeight: 50, fontFamily: HEAD, letterSpacing: -1 }}>
+          Figure out why{'\n'}
+          <Text style={{ color: C.ball }}>you keep losing.</Text>
+        </Text>
+        <Text style={{ fontSize: 16, color: '#DCE8FA', textAlign: 'center', lineHeight: 24, maxWidth: 380, marginTop: 14 }}>
+          Log your matches, see your patterns, and get coaching based on your actual numbers.
+        </Text>
+      </View>
+      <View style={{ flex: 1 }}>{children}</View>
+    </View>
+  );
+}
+
 // ─── Screen: Auth (Login / Signup / Forgot password) ──────────────────────────
 function AuthScreen({ onAuth, onBack, initialMode, initialErr }) {
   const { height } = useWindowDimensions();
+  const desk = useDesk();
   const compact = height < 760;
   const [mode, setMode]     = useState(initialMode || 'login');   // login | signup | forgot
   const [name, setName]     = useState('');
@@ -835,18 +1012,19 @@ function AuthScreen({ onAuth, onBack, initialMode, initialErr }) {
   }
 
   return (
+    <AuthShell>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={s.fill}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: compact ? 20 : 28 }}>
+      <ScrollView contentContainerStyle={[{ flexGrow: 1, justifyContent: 'center', padding: compact ? 20 : 28 }, desk && { width: '100%', maxWidth: 460, alignSelf: 'center' }]}>
         <TouchableOpacity onPress={onBack} style={{ marginBottom: compact ? 8 : 20 }}>
           <Text style={{ color: C.muted, fontSize: 13 }}>Back</Text>
         </TouchableOpacity>
 
         {/* Brand */}
-        <View style={{ alignItems: 'center', marginBottom: compact ? 14 : 28 }}>
+        {!desk && <View style={{ alignItems: 'center', marginBottom: compact ? 14 : 28 }}>
           <BallMark size={compact ? 40 : 52} />
           <Text style={[s.brandText, { fontSize: compact ? 30 : 34, marginTop: 6 }]}>AceME</Text>
           <Text style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>Track your tennis</Text>
-        </View>
+        </View>}
 
         {mode === 'forgot' ? (
           <View style={{ marginBottom: 16 }}>
@@ -918,11 +1096,13 @@ function AuthScreen({ onAuth, onBack, initialMode, initialErr }) {
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
+    </AuthShell>
   );
 }
 
 // ─── Screen: Set a new password (opened from the reset email) ─────────────────
 function ResetPasswordScreen({ onDone, onBack }) {
+  const desk = useDesk();
   const [pw, setPw]        = useState('');
   const [pw2, setPw2]      = useState('');
   const [err, setErr]      = useState('');
@@ -939,7 +1119,8 @@ function ResetPasswordScreen({ onDone, onBack }) {
   }
 
   return (
-    <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24 }}>
+    <AuthShell>
+    <ScrollView contentContainerStyle={[{ flexGrow: 1, justifyContent: 'center', padding: 24 }, desk && { width: '100%', maxWidth: 460, alignSelf: 'center' }]}>
       <View style={{ alignItems: 'center', marginBottom: 20 }}>
         <View style={{ marginBottom: 8 }}><BallMark size={40} /></View>
         <Text style={[s.brandText, { fontSize: 26 }]}>New password</Text>
@@ -955,6 +1136,7 @@ function ResetPasswordScreen({ onDone, onBack }) {
         <Text style={{ fontSize: 13, color: C.muted }}>Back to log in</Text>
       </TouchableOpacity>
     </ScrollView>
+    </AuthShell>
   );
 }
 
@@ -1121,6 +1303,7 @@ function LogScreen({ matches = [], initial = null, onSave, onDelete, onCancel })
       if (!statsTouched) { data.firstServe = 0; data.winners = 0; data.errors = 0; data.aces = 0; data.dfs = 0; }
       data.perfScore = statsTouched ? calcScore(data) : null;
     }
+    fx.success();
     onSave(data);
   }
 
@@ -1162,7 +1345,7 @@ function LogScreen({ matches = [], initial = null, onSave, onDelete, onCancel })
                   {[{ label: 'Win', v: 'W', col: C.accent }, { label: 'Loss', v: 'L', col: C.danger }].map(o => {
                     const on = form.result === o.v;
                     return (
-                      <TouchableOpacity key={o.v} onPress={() => { set('result', o.v); setManual(true); }} style={{ flex: 1, paddingVertical: 20, borderRadius: 22, alignItems: 'center', borderWidth: 2, borderColor: on ? C.ink : C.border, backgroundColor: on ? (o.v === 'W' ? C.accent : C.danger) : '#FFFFFF' }}>
+                      <TouchableOpacity key={o.v} onPress={() => { fx.tap(); set('result', o.v); setManual(true); }} style={{ flex: 1, paddingVertical: 20, borderRadius: 22, alignItems: 'center', borderWidth: 2, borderColor: on ? C.ink : C.border, backgroundColor: on ? (o.v === 'W' ? C.accent : C.danger) : '#FFFFFF' }}>
                         <Text style={{ fontSize: 22, fontWeight: '700', fontFamily: HEAD, color: on ? '#FFFFFF' : C.muted }}>{o.label}</Text>
                       </TouchableOpacity>
                     );
@@ -1188,8 +1371,8 @@ function LogScreen({ matches = [], initial = null, onSave, onDelete, onCancel })
                   </View>
                 ))}
                 <View style={{ flexDirection: 'row', gap: 16, marginTop: 2 }}>
-                  {sets.length < 5 && <TouchableOpacity onPress={() => { setSetsTouched(true); setSets(p => [...p, { a: '', b: '' }]); }}><Text style={{ color: C.accent, fontWeight: '800', fontSize: 13 }}>+ Add set</Text></TouchableOpacity>}
-                  {sets.length > 1 && <TouchableOpacity onPress={() => { setSetsTouched(true); setSets(p => p.slice(0, -1)); }}><Text style={{ color: C.muted, fontWeight: '700', fontSize: 13 }}>Remove set</Text></TouchableOpacity>}
+                  {sets.length < 5 && <TouchableOpacity onPress={() => { fx.tap(); setSetsTouched(true); setSets(p => [...p, { a: '', b: '' }]); }}><Text style={{ color: C.accent, fontWeight: '800', fontSize: 13 }}>+ Add set</Text></TouchableOpacity>}
+                  {sets.length > 1 && <TouchableOpacity onPress={() => { fx.tap(); setSetsTouched(true); setSets(p => p.slice(0, -1)); }}><Text style={{ color: C.muted, fontWeight: '700', fontSize: 13 }}>Remove set</Text></TouchableOpacity>}
                 </View>
               </Card>
 
@@ -1199,7 +1382,7 @@ function LogScreen({ matches = [], initial = null, onSave, onDelete, onCancel })
                 {recentOpps.length > 0 && (
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: -6 }}>
                     {recentOpps.map(o => (
-                      <TouchableOpacity key={o} onPress={() => set('opponent', o)} style={chipBox(form.opponent === o)}>
+                      <TouchableOpacity key={o} onPress={() => { fx.tap(); set('opponent', o); }} style={chipBox(form.opponent === o)}>
                         <Text style={{ fontSize: 12, fontWeight: '700', textTransform: 'capitalize', color: form.opponent === o ? C.accent : C.muted }}>{o}</Text>
                       </TouchableOpacity>
                     ))}
@@ -1211,12 +1394,12 @@ function LogScreen({ matches = [], initial = null, onSave, onDelete, onCancel })
               <View>
                 <SectionLabel>Surface{lastMatch && !editing ? ' (from your last match)' : ''}</SectionLabel>
                 <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
-                  {SURFACES.map(o => <TouchableOpacity key={o.value} onPress={() => set('surface', o.value)} style={[chipBox(form.surface === o.value), { flex: 1, alignItems: 'center' }]}><Text style={{ fontSize: 13, fontWeight: '700', color: form.surface === o.value ? C.accent : C.muted }}>{o.value}</Text></TouchableOpacity>)}
+                  {SURFACES.map(o => <TouchableOpacity key={o.value} onPress={() => { fx.tap(); set('surface', o.value); }} style={[chipBox(form.surface === o.value), { flex: 1, alignItems: 'center' }]}><Text style={{ fontSize: 13, fontWeight: '700', color: form.surface === o.value ? C.accent : C.muted }}>{o.value}</Text></TouchableOpacity>)}
                 </View>
                 <SectionLabel>Format</SectionLabel>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   {MATCH_FORMATS.map(f => (
-                    <TouchableOpacity key={f.value} onPress={() => set('format', f.value)} style={chipBox(form.format === f.value)}>
+                    <TouchableOpacity key={f.value} onPress={() => { fx.tap(); set('format', f.value); }} style={chipBox(form.format === f.value)}>
                       <Text style={{ fontSize: 12, fontWeight: '700', color: form.format === f.value ? C.accent : C.muted }}>{f.label}</Text>
                     </TouchableOpacity>
                   ))}
@@ -1274,7 +1457,7 @@ function LogScreen({ matches = [], initial = null, onSave, onDelete, onCancel })
                 <SectionLabel>How long?{lastPrac && !editing ? ' (from your last practice)' : ''}</SectionLabel>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
                   {[30, 45, 60, 90, 120].map(v => (
-                    <TouchableOpacity key={v} onPress={() => set('practiceDuration', v)} style={chipBox(form.practiceDuration === v)}>
+                    <TouchableOpacity key={v} onPress={() => { fx.tap(); set('practiceDuration', v); }} style={chipBox(form.practiceDuration === v)}>
                       <Text style={{ fontSize: 13, fontWeight: '800', color: form.practiceDuration === v ? C.accent : C.muted }}>{v} min</Text>
                     </TouchableOpacity>
                   ))}
@@ -1286,7 +1469,7 @@ function LogScreen({ matches = [], initial = null, onSave, onDelete, onCancel })
                 <SectionLabel>Intensity</SectionLabel>
                 <View style={{ flexDirection: 'row', gap: 10 }}>
                   {['Low', 'Medium', 'High'].map(v => (
-                    <TouchableOpacity key={v} onPress={() => set('practiceIntensity', v)} style={[chipBox(form.practiceIntensity === v), { flex: 1, alignItems: 'center' }]}>
+                    <TouchableOpacity key={v} onPress={() => { fx.tap(); set('practiceIntensity', v); }} style={[chipBox(form.practiceIntensity === v), { flex: 1, alignItems: 'center' }]}>
                       <Text style={{ fontSize: 13, fontWeight: '800', color: form.practiceIntensity === v ? C.accent : C.muted }}>{v}</Text>
                     </TouchableOpacity>
                   ))}
@@ -1299,7 +1482,7 @@ function LogScreen({ matches = [], initial = null, onSave, onDelete, onCancel })
                   {PRACTICE_FOCUSES.map(f => {
                     const sel = form.practiceFocus.includes(f.value);
                     return (
-                      <TouchableOpacity key={f.value} onPress={() => toggleFocus(f.value)} style={chipBox(sel)}>
+                      <TouchableOpacity key={f.value} onPress={() => { fx.tap(); toggleFocus(f.value); }} style={chipBox(sel)}>
                         <Text style={{ fontSize: 12, fontWeight: '700', color: sel ? C.accent : C.muted }}>{f.label}</Text>
                       </TouchableOpacity>
                     );
@@ -1338,7 +1521,7 @@ function LogScreen({ matches = [], initial = null, onSave, onDelete, onCancel })
             <SectionLabel>How did you feel?</SectionLabel>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {[['Great', 'Great'], ['Good', 'Good'], ['Okay', 'Okay'], ['Tired', 'Tired'], ['Poor', 'Poor']].map(([label, v]) => (
-                <TouchableOpacity key={v} onPress={() => set('mood', v)} style={chipBox(form.mood === v)}>
+                <TouchableOpacity key={v} onPress={() => { fx.tap(); set('mood', v); }} style={chipBox(form.mood === v)}>
                   <Text style={{ fontSize: 13, fontWeight: '700', color: form.mood === v ? C.accent : C.muted }}>{label}</Text>
                 </TouchableOpacity>
               ))}
@@ -2021,7 +2204,7 @@ function CoachScreen({ user, matches, isDemo, reports = [], onSaveReport }) {
 
   async function analyze() {
     setLoading(true); setErrorMsg(''); setDemoReport(null);
-    if (isDemo) { setTimeout(() => { setDemoReport({ id: 'demo', at: new Date().toISOString(), text: DEMO_ANALYSIS, meta: '4W · 1L' }); setFresh('demo'); setLoading(false); }, 900); return; }
+    if (isDemo) { setTimeout(() => { setDemoReport({ id: 'demo', at: new Date().toISOString(), text: DEMO_ANALYSIS, meta: '4W · 1L' }); setFresh('demo'); setLoading(false); fx.aiReady(); }, 900); return; }
     try {
       const text = await callAI(
         'You are a straight-talking tennis coach. Every bullet under 18 words. Plain text only: no emojis, no symbols.',
@@ -2030,6 +2213,7 @@ function CoachScreen({ user, matches, isDemo, reports = [], onSaveReport }) {
       const id = String(Date.now());
       onSaveReport && onSaveReport({ id, at: new Date().toISOString(), text, meta: `${wins}W · ${losses}L` });
       setFresh(id);
+      fx.aiReady();
     } catch (e) { setErrorMsg(e.message || 'Connection failed.'); }
     setLoading(false);
   }
@@ -2560,7 +2744,7 @@ function AppInner({ onWide }) {
 
   // ── Render ────────────────────────────────────────────────────────────────
   const desk = useDesk();
-  useLayoutEffect(() => { onWide && onWide(screen === 'app'); }, [screen]);
+  useLayoutEffect(() => { onWide && onWide(screen === 'app' || (desk && (screen === 'landing' || screen === 'auth' || screen === 'reset'))); }, [screen, desk]);
   const screenProps = { user, matches, isDemo, goal: profile.weeklyGoal || 3, onGoal: changeGoal };
 
   if (screen === 'loading') return (
@@ -2662,9 +2846,12 @@ function AppInner({ onWide }) {
                 </View>
                 {desk && <TopNav active={activeTab} onSelect={setTab} />}
               </View>
-              <TouchableOpacity onPress={() => setScreen('log')} style={[s.btnPrimary, { paddingVertical: 9, paddingHorizontal: 20 }]}>
-                <Text style={[s.btnPrimaryText, { fontSize: 14 }]}>+ Log</Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <SoundToggle />
+                <TouchableOpacity onPress={() => setScreen('log')} style={[s.btnPrimary, { paddingVertical: 9, paddingHorizontal: 20 }]}>
+                  <Text style={[s.btnPrimaryText, { fontSize: 14 }]}>+ Log</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
 
@@ -2832,6 +3019,8 @@ export default function App() {
         }`;
       document.head.appendChild(st);
     }
+    const unlockAudio = () => { fx.unlock(); };
+    ['pointerdown', 'touchend', 'keydown'].forEach(ev => document.addEventListener(ev, unlockAudio, { once: true, passive: true }));
     document.body.style.backgroundColor = '#F4F6F9';
     document.body.style.fontFamily = "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
     const meta = document.querySelector('meta[name=theme-color]');
