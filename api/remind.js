@@ -1,7 +1,8 @@
-// Daily reminder sender. Vercel Cron calls this once a day (see vercel.json).
-// Sends a push only to people whose weekly goal or streak is at risk.
+// Reminder sender.
+//  - /api/remind            : daily (Vercel Cron). Pushes people whose weekly goal or streak is at risk.
+//  - /api/remind?mode=play  : hourly (GitHub Actions). Pushes "Did you play today?" on the days and hour each player chose.
 const webpush = require('web-push');
-const { nudgeFor, todayIn } = require('./_nudge');
+const { nudgeFor, todayIn, localParts, playReminder } = require('./_nudge');
 
 const SB_URL = (process.env.EXPO_PUBLIC_SUPABASE_URL || '').replace(/\/+$/, '');
 const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -29,14 +30,18 @@ module.exports = async function handler(req, res) {
     const rows = await sb(`user_data?select=user_id,matches,profile&user_id=in.(${ids.join(',')})`);
     const byUser = Object.fromEntries(rows.map(r => [r.user_id, r]));
 
+    const play = ((req.query && req.query.mode) || new URL(req.url || '/', 'http://x').searchParams.get('mode')) === 'play';
     let sent = 0, removed = 0, failed = 0;
     for (const s of subs) {
       const u = byUser[s.user_id]; if (!u) continue;
       const goal = (u.profile && u.profile.weeklyGoal) || 3;
-      const nudge = nudgeFor(u.matches || [], goal, todayIn(s.tz));
+      const nudge = play
+        ? playReminder(u.matches || [], u.profile && u.profile.remind, localParts(s.tz))
+        : nudgeFor(u.matches || [], goal, todayIn(s.tz));
       if (!nudge) continue;
       try {
-        await webpush.sendNotification(s.sub, JSON.stringify({ title: nudge.title, body: nudge.text, url: '/' }), { TTL: 60 * 60 * 12 });
+        const payload = play ? { title: nudge.title, body: nudge.text, url: '/?log=1', tag: 'aceme-play' } : { title: nudge.title, body: nudge.text, url: '/' };
+        await webpush.sendNotification(s.sub, JSON.stringify(payload), { TTL: play ? 60 * 60 * 3 : 60 * 60 * 12 });
         sent++;
       } catch (e) {
         if (e.statusCode === 404 || e.statusCode === 410) {
