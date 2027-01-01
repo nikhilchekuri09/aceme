@@ -9,7 +9,7 @@ self.addEventListener('push', e => {
     body: d.body || 'Time to log your tennis.',
     icon: '/icon-192.png',
     badge: '/icon-192.png',
-    tag: 'aceme-reminder',
+    tag: d.tag || 'aceme-reminder',
     data: { url: d.url || '/' },
   }));
 });
@@ -18,7 +18,9 @@ self.addEventListener('notificationclick', e => {
   e.notification.close();
   const url = (e.notification.data && e.notification.data.url) || '/';
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-    for (const c of list) if ('focus' in c) return c.focus();
+    for (const c of list) {
+      if ('focus' in c) return c.focus().then(w => (url !== '/' && w && w.navigate ? w.navigate(url) : w));
+    }
     return self.clients.openWindow(url);
   }));
 });
