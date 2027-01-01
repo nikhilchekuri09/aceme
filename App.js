@@ -469,6 +469,7 @@ const ICONS = {
   flag:         { d: ['M5 21V4M5 4h12l-2.5 4L17 12H5'] },
   sparkle:      { d: ['M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z'] },
   chat:         { d: ['M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'] },
+  pin:          { d: ['M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z', 'M12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z'] },
   volume2:      { d: ['M11 5L6 9H2v6h4l5 4z', 'M15.5 8.5a5 5 0 0 1 0 7', 'M18.5 5.5a9 9 0 0 1 0 13'] },
   volumeX:      { d: ['M11 5L6 9H2v6h4l5 4z', 'M22 9l-6 6M16 9l6 6'] },
 };
@@ -1218,7 +1219,7 @@ function OnboardingScreen({ name, onComplete }) {
 // ─── Screen: Log Session (multi-step) ─────────────────────────────────────────
 const BLANK = {
   sessionType:'match', date: localISO(new Date()),
-  opponent:'', surface:'Outdoor Hard', result:'W', score:'', format:'standard',
+  opponent:'', court:'', surface:'Outdoor Hard', result:'W', score:'', format:'standard',
   gamesWon:0, gamesLost:0, breakPointsWon:0, netPointsWon:0,
   winners:0, errors:0, aces:0, dfs:0, firstServe:60,
   mood:'Good', utr:'',
@@ -1237,6 +1238,73 @@ function parseSets(score) {
   return out.slice(0, 5);
 }
 
+// ─── Court finder: one GPS read, then a lookup of tennis courts on OpenStreetMap ──
+async function findNearbyCourt() {
+  if (typeof navigator === 'undefined' || !navigator.geolocation) throw new Error('nogeo');
+  const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }));
+  const { latitude: la, longitude: lo } = pos.coords;
+  const q = `[out:json][timeout:12];(` +
+    `nwr(around:120,${la},${lo})[leisure=pitch][sport=tennis];` +
+    `nwr(around:250,${la},${lo})[leisure=sports_centre][name];` +
+    `nwr(around:150,${la},${lo})[leisure=park][name];` +
+    `);out tags center 30;`;
+  const r = await fetch('https://overpass-api.de/api/interpreter', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(q),
+  });
+  if (!r.ok) throw new Error('lookup');
+  const els = (await r.json()).elements || [];
+  const dist = e => { const c = e.center || e; if (c.lat == null) return 1e9; const dx = (c.lon - lo) * Math.cos(la * Math.PI / 180), dy = c.lat - la; return Math.sqrt(dx * dx + dy * dy) * 111320; };
+  const byDist = (a, b) => dist(a) - dist(b);
+  const pitches = els.filter(e => e.tags && e.tags.leisure === 'pitch').sort(byDist);
+  const named = els.filter(e => e.tags && e.tags.name);
+  const centres = named.filter(e => e.tags.leisure === 'sports_centre').sort((a, b) => ((b.tags.sport || '').includes('tennis') ? 1 : 0) - ((a.tags.sport || '').includes('tennis') ? 1 : 0) || byDist(a, b));
+  const parks = named.filter(e => e.tags.leisure === 'park').sort(byDist);
+  if (!pitches.length && !centres.some(e => (e.tags.sport || '').includes('tennis'))) return { found: false };
+  const pit = pitches[0];
+  const name = (pit && pit.tags.name) || (centres[0] && centres[0].tags.name) || (parks[0] && parks[0].tags.name) || '';
+  const t = (pit && pit.tags) || {};
+  let surface = null;
+  if (t.indoor === 'yes' || t.covered === 'yes') surface = 'Indoor Hard';
+  else if (/hard|acrylic|concrete|asphalt|tartan/.test(t.surface || '')) surface = 'Outdoor Hard';
+  return { found: true, name, surface };
+}
+
+function CourtField({ value, onChange, onSurface }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg]   = useState('');
+  async function find() {
+    fx.tap(); setBusy(true); setMsg('');
+    try {
+      const r = await findNearbyCourt();
+      if (!r.found) setMsg('No tennis court on the map near you. Type the name instead.');
+      else {
+        if (r.name) onChange(r.name);
+        if (r.surface) onSurface(r.surface);
+        setMsg(r.name ? `Found ${r.name}.` : 'Found a court, but it has no name on the map.');
+        fx.success();
+      }
+    } catch (e) {
+      if (e && e.code === 1) setMsg('Location is blocked for this site. Allow it in your browser settings, or type the name.');
+      else if (e && e.message === 'nogeo') setMsg('This browser cannot share your location. Type the name instead.');
+      else setMsg("Couldn't look that up. Type the court name instead.");
+    }
+    setBusy(false);
+  }
+  return (
+    <View>
+      <Field label="Court (optional)" placeholder="e.g. Lewisville Tennis Center" value={value} onChangeText={onChange} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: -6, flexWrap: 'wrap' }}>
+        <TouchableOpacity onPress={find} disabled={busy} accessibilityLabel="Find my court" style={[s.btnGhost, { flexDirection: 'row', alignItems: 'center', gap: 6, opacity: busy ? 0.5 : 1 }]}>
+          <Icon name="pin" size={15} color={C.accent} />
+          <Text style={[s.btnGhostText, { color: C.accent, fontSize: 12 }]}>{busy ? 'Finding...' : "I'm at the court"}</Text>
+        </TouchableOpacity>
+        {msg ? <Text style={{ fontSize: 12, color: C.muted, flex: 1, minWidth: 160, lineHeight: 17 }}>{msg}</Text> : null}
+      </View>
+      {!msg && <Text style={{ fontSize: 11, color: C.muted, marginTop: 6 }}>Uses your location once, only to look up the court name.</Text>}
+    </View>
+  );
+}
+
 function LogScreen({ matches = [], initial = null, onSave, onDelete, onCancel }) {
   const editing = !!initial;
   const lastMatch = matches.find(m => m.sessionType !== 'practice');
@@ -1249,6 +1317,7 @@ function LogScreen({ matches = [], initial = null, onSave, onDelete, onCancel })
   } : ({
     ...BLANK,
     result: '',
+    court:    matches.find(m => m.court)?.court || '',
     surface:  lastMatch?.surface || BLANK.surface,
     format:   lastMatch?.format  || BLANK.format,
     practiceDuration:  lastPrac?.practiceDuration  || BLANK.practiceDuration,
@@ -1295,7 +1364,7 @@ function LogScreen({ matches = [], initial = null, onSave, onDelete, onCancel })
 
   function save() {
     if (!canSave) return;
-    const data = { ...form, opponent: form.opponent.trim() };
+    const data = { ...form, opponent: form.opponent.trim(), court: (form.court || '').trim() };
     if (isPrac) {
       data.result = ''; data.perfScore = null;
     } else {
@@ -1335,6 +1404,8 @@ function LogScreen({ matches = [], initial = null, onSave, onDelete, onCancel })
               </TouchableOpacity>
             ))}
           </View>}
+
+          <CourtField value={form.court} onChange={v => set('court', v)} onSurface={v => set('surface', v)} />
 
           {!isPrac ? (
             <>
@@ -1678,6 +1749,42 @@ const push = {
     await reg.showNotification('AceME reminders are on', { body: "We'll notify you when your weekly goal or streak is at risk.", icon: '/icon-192.png', tag: 'aceme-test' });
   },
 };
+
+/** Setup steps for an iPhone location trigger that opens the log screen */
+function CourtShortcutCard() {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const link = (typeof window !== 'undefined' && window.location ? window.location.origin : 'https://your-aceme-address') + '/?log=1';
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch (e) { setCopied(false); }
+  };
+  return (
+    <View style={{ backgroundColor: '#FFFFFF', borderRadius: 20, borderWidth: 1, borderColor: C.border, padding: 14, marginTop: 14, ...SHADOW }}>
+      <TouchableOpacity onPress={() => setOpen(o => !o)} accessibilityLabel="Court shortcut" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <Icon name="pin" size={20} color={C.accent} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 14, fontWeight: '800', color: C.ink, fontFamily: HEAD }}>Open AceME when you reach the court</Text>
+          {!open && <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 2 }}>An iPhone shortcut that jumps straight to logging.</Text>}
+        </View>
+        <Icon name={open ? 'chevronUp' : 'chevronDown'} size={18} />
+      </TouchableOpacity>
+      {open && (
+        <View style={{ marginTop: 10, gap: 6 }}>
+          {['Open the Shortcuts app, tap Automation, then New Automation.', 'Choose Arrive and pick your court. Set it to Run Immediately.', 'Add the Open URLs action and paste the link below.'].map((t, i) => (
+            <Text key={i} style={{ fontSize: 12, color: C.textSoft, lineHeight: 18 }}>{i + 1}. {t}</Text>
+          ))}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 }}>
+            <View style={{ flex: 1, backgroundColor: C.bg, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8 }}>
+              <Text numberOfLines={1} style={{ fontSize: 12, color: C.text }}>{link}</Text>
+            </View>
+            <TouchableOpacity onPress={copy} style={[s.btnGhost, { paddingVertical: 8 }]}><Text style={[s.btnGhostText, { color: C.accent }]}>{copied ? 'Copied' : 'Copy link'}</Text></TouchableOpacity>
+          </View>
+          <Text style={{ fontSize: 11, color: C.muted, lineHeight: 16, marginTop: 4 }}>The link opens in Safari, so log in there once. A website can't watch your location in the background, which is why this uses the iPhone's own arrival trigger. Want a heads up first? Add a Show Notification action before Open URLs.</Text>
+        </View>
+      )}
+    </View>
+  );
+}
 
 function ReminderCard() {
   const [state, setState] = useState('checking'); // checking | off | on | denied | ios-install | hidden
@@ -2097,6 +2204,7 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
         </>
       )}
       {!isDemo && <ReminderCard />}
+      {!isDemo && <CourtShortcutCard />}
     </ScrollView>
   );
 }
@@ -2148,7 +2256,7 @@ function HistoryScreen({ matches, onLog, onEdit }) {
                     {isPrac ? `Practice · ${m.practiceIntensity}` : (m.opponent ? <>vs <Text style={{ textTransform: 'capitalize' }}>{m.opponent}</Text></> : 'Match')}
                   </Text>
                   <Text style={{ fontSize: 11, color: C.muted }}>
-                    {m.date} · {m.mood}
+                    {m.date}{m.court ? ` · ${m.court}` : ''} · {m.mood}
                     {isPrac ? ` · ${m.practiceDuration}min` : m.score ? ` · ${m.score}` : ''}
                     {!isPrac && m.format !== 'standard' ? ` · ${fmtLabel(m.format)}` : ''}
                   </Text>
@@ -2743,6 +2851,18 @@ function AppInner({ onWide }) {
   }
 
   // ── Render ────────────────────────────────────────────────────────────────
+  useEffect(() => {
+    // Opened from a link like /?log=1 (for example an iPhone Shortcut when you arrive at the court)
+    if (screen !== 'app' || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    try {
+      const u = new URL(window.location.href);
+      if (u.searchParams.get('log') === '1') {
+        u.searchParams.delete('log');
+        window.history.replaceState(null, '', u.pathname + (u.search || '') + u.hash);
+        setScreen('log');
+      }
+    } catch (e) {}
+  }, [screen]);
   const desk = useDesk();
   useLayoutEffect(() => { onWide && onWide(screen === 'app' || (desk && (screen === 'landing' || screen === 'auth' || screen === 'reset'))); }, [screen, desk]);
   const screenProps = { user, matches, isDemo, goal: profile.weeklyGoal || 3, onGoal: changeGoal };
