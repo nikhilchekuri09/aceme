@@ -49,4 +49,21 @@ function todayIn(tz, now = new Date()) {
   } catch (e) { return iso(now.getTime()); }
 }
 
-module.exports = { nudgeFor, goalStats, todayIn };
+// Local date, weekday (Mon=0) and hour in an IANA timezone
+function localParts(tz, now = new Date()) {
+  try {
+    const f = new Intl.DateTimeFormat('en-US', { timeZone: tz || 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23', weekday: 'short' });
+    const o = Object.fromEntries(f.formatToParts(now).map(x => [x.type, x.value]));
+    return { date: `${o.year}-${o.month}-${o.day}`, weekday: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(o.weekday), hour: Number(o.hour) };
+  } catch (e) { return { date: iso(now.getTime()), weekday: (now.getUTCDay() + 6) % 7, hour: now.getUTCHours() }; }
+}
+
+// "Did you play?" reminder on the player's chosen days and hour, skipped if they already logged today
+function playReminder(matches, remind, parts) {
+  if (!remind || !Array.isArray(remind.days) || !remind.days.includes(parts.weekday)) return null;
+  if (!Number.isInteger(remind.hour) || remind.hour !== parts.hour) return null;
+  if ((matches || []).some(m => m && m.date === parts.date)) return null;
+  return { title: 'Did you play today?', text: 'Log it while it is fresh. It takes about 10 seconds.' };
+}
+
+module.exports = { nudgeFor, goalStats, todayIn, localParts, playReminder };
