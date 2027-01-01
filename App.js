@@ -225,7 +225,7 @@ const supaDb = {
     const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { name } } });
     if (error) throw new Error(error.message);
     if (!data.session) {
-      throw new Error('Check your email to confirm your account, then log in. (Turn off "Confirm email" in Supabase to skip this.)');
+      throw new Error('Check your email to confirm your account, then log in.');
     }
     await supabase.from('user_data').upsert({ user_id: data.user.id, name, matches: [], profile: {} });
     return { email, name, matches: [] };
@@ -265,7 +265,7 @@ const supaDb = {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) throw new Error('Log in first.');
     const { error } = await supabase.from('push_subs').upsert({ endpoint: sub.endpoint, user_id: user.id, sub, tz });
-    if (error) throw new Error('Could not save reminders. Run the push SQL in Supabase.');
+    if (error) throw new Error('Could not save your reminder settings. Try again.');
   },
   removePushSub: async (endpoint) => { await supabase.from('push_subs').delete().eq('endpoint', endpoint); },
   sendReset: async (email) => {
@@ -641,10 +641,10 @@ function LandingScreen({ onGetStarted, onDemo }) {
   const { height } = useWindowDimensions();
   const compact = height < 760;
   const features = [
-    { label: 'Match Tracking',    desc: 'Log every match in seconds.' },
-    { label: 'Performance Stats', desc: 'Visual dashboards & skill radar.' },
-    { label: 'AI Coaching',       desc: 'Two coaches analyze your game.' },
-    { label: 'Ask Coach',         desc: 'Chat anytime for drills & tips.' },
+    { label: 'Log matches',   desc: 'Result, score, opponent. About 10 seconds.' },
+    { label: 'Your stats',    desc: 'Win rate, 1st serve %, and a skill chart.' },
+    { label: 'Two coaches',   desc: 'One technical, one motivational. Both read your history.' },
+    { label: 'Ask anything', desc: 'Chat about drills, tactics, or a bad loss.' },
   ];
   return (
     <View style={s.fill}>
@@ -660,24 +660,24 @@ function LandingScreen({ onGetStarted, onDemo }) {
             <Text style={{ fontSize: 10, color: C.ink, fontWeight: '800', letterSpacing: 1 }}>BETA</Text>
           </View>
           <Text style={{ fontSize: compact ? 22 : 26, fontWeight: '700', color: '#FFFFFF', textAlign: 'center', lineHeight: compact ? 28 : 32, fontFamily: HEAD, letterSpacing: -0.5 }}>
-            Stop Losing{'\n'}
-            <Text style={{ color: C.ball }}>The Same Way Twice</Text>
+            Figure out why{'\n'}
+            <Text style={{ color: C.ball }}>you keep losing.</Text>
           </Text>
           <Text style={{ fontSize: 14, color: '#DCE8FA', textAlign: 'center', lineHeight: 21, maxWidth: 300, marginTop: 8 }}>
-            Track matches, spot patterns, and get AI coaching, so you know exactly what to fix.
+            Log your matches, see your patterns, and get coaching based on your actual numbers.
           </Text>
         </View>
 
         <View style={{ flex: 1, justifyContent: 'space-evenly', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 14, gap: compact ? 12 : 18 }}>
           {/* CTAs */}
           <View>
-            <Btn label="Start Tracking Free" onPress={onGetStarted} style={{ width: '100%', marginBottom: 10 }} />
-            <Btn label="Explore Demo First" onPress={onDemo} variant="secondary" style={{ width: '100%' }} />
+            <Btn label="Get started free" onPress={onGetStarted} style={{ width: '100%', marginBottom: 10 }} />
+            <Btn label="Try the demo" onPress={onDemo} variant="secondary" style={{ width: '100%' }} />
           </View>
 
           {/* Stats strip */}
           <Card style={{ flexDirection: 'row', padding: 0, overflow: 'hidden' }}>
-            {[{ num: '30s', label: 'to log' }, { num: '2', label: 'coaches' }, { num: '6', label: 'skills' }, { num: '0', label: 'cost' }].map((stat, i) => (
+            {[{ num: '10s', label: 'to log' }, { num: '2', label: 'coaches' }, { num: '6', label: 'skills' }, { num: '$0', label: 'cost' }].map((stat, i) => (
               <View key={stat.label} style={{ flex: 1, alignItems: 'center', padding: compact ? 8 : 12, borderRightWidth: i < 3 ? 2 : 0, borderRightColor: C.ink }}>
                 <Text style={{ fontWeight: '700', fontSize: 20, color: C.accent, fontVariant: ['tabular-nums'], fontFamily: HEAD }}>{stat.num}</Text>
                 <Text style={{ fontSize: 10, color: C.muted, marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: '700' }}>{stat.label}</Text>
@@ -696,7 +696,7 @@ function LandingScreen({ onGetStarted, onDemo }) {
           </View>
 
           <Text style={{ fontSize: 11, color: C.muted, textAlign: 'center', fontWeight: '600' }}>
-            {USE_SUPABASE ? 'Your data syncs to your account' : 'Data stays on this device'} · Always free
+            {USE_SUPABASE ? 'Your data syncs to your account' : 'Data stays on this device'} · Free to use
           </Text>
         </View>
       </ScrollView>
@@ -761,19 +761,19 @@ function AuthScreen({ onAuth, onBack, initialMode, initialErr }) {
         <View style={{ alignItems: 'center', marginBottom: compact ? 14 : 28 }}>
           <BallMark size={compact ? 40 : 52} />
           <Text style={[s.brandText, { fontSize: compact ? 30 : 34, marginTop: 6 }]}>AceME</Text>
-          <Text style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>Tennis Performance Tracker</Text>
+          <Text style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>Track your tennis</Text>
         </View>
 
         {mode === 'forgot' ? (
           <View style={{ marginBottom: 16 }}>
             <Text style={{ fontSize: 18, fontWeight: '800', color: C.text, marginBottom: 4 }}>Reset your password</Text>
-            <Text style={{ fontSize: 13, color: C.muted, lineHeight: 19 }}>Enter your email and we will send you a link to choose a new password.</Text>
+            <Text style={{ fontSize: 13, color: C.muted, lineHeight: 19 }}>Enter your email and we'll send you a link to set a new password.</Text>
           </View>
         ) : (
           <View style={s.modeToggle}>
             {['login', 'signup'].map(m => (
               <TouchableOpacity key={m} style={[s.modeBtn, mode === m && s.modeBtnActive]} onPress={() => switchMode(m)}>
-                <Text style={[s.modeBtnText, mode === m && { color: C.ink }]}>{m === 'login' ? 'Log In' : 'Sign Up'}</Text>
+                <Text style={[s.modeBtnText, mode === m && { color: C.ink }]}>{m === 'login' ? 'Log in' : 'Sign up'}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -813,7 +813,7 @@ function AuthScreen({ onAuth, onBack, initialMode, initialErr }) {
           {info ? <Text style={{ color: C.accent, fontSize: 12, marginBottom: 10, lineHeight: 18 }}>{info}</Text> : null}
 
           <Btn
-            label={loading ? '...' : mode === 'login' ? 'Log In' : mode === 'signup' ? 'Create Account' : 'Send Reset Link'}
+            label={loading ? '...' : mode === 'login' ? 'Log in' : mode === 'signup' ? 'Create account' : 'Send reset link'}
             onPress={submit} disabled={loading} style={{ marginTop: 4 }}
           />
         </Card>
@@ -914,7 +914,7 @@ function OnboardingScreen({ name, onComplete }) {
             <Text style={{ color: C.muted, fontSize: 13, marginBottom: 16, lineHeight: 20 }}>Universal Tennis Rating (1–16 scale). Skip if you don't know yours.</Text>
             <Field label="UTR Rating" placeholder="e.g. 7.5" value={utr} onChangeText={setUtr} keyboardType="decimal-pad" />
             <TouchableOpacity onPress={() => { setUtr(''); setStep(2); }}>
-              <Text style={{ color: C.muted, fontSize: 12, textAlign: 'center' }}>Skip — I don't know my UTR</Text>
+              <Text style={{ color: C.muted, fontSize: 12, textAlign: 'center' }}>Skip, I don't know my UTR</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -942,7 +942,7 @@ function OnboardingScreen({ name, onComplete }) {
         {step > 0 && <Btn label="Back" onPress={() => setStep(p => p - 1)} variant="secondary" style={{ flex: 1 }} />}
         {step < 2
           ? <Btn label="Continue" onPress={() => setStep(p => p + 1)} disabled={!canNext} style={{ flex: 2 }} />
-          : <Btn label="Start Tracking" onPress={() => onComplete({ duration: dur, utr: utr.trim() || null, skill })} style={{ flex: 2 }} />
+          : <Btn label="Finish" onPress={() => onComplete({ duration: dur, utr: utr.trim() || null, skill })} style={{ flex: 2 }} />
         }
       </View>
     </ScrollView>
@@ -1352,10 +1352,10 @@ function SavedScreen({ entry, before, goal, onDone, onCoach }) {
         ))}
         {!isPrac && entry.perfScore == null && (
           <Text style={{ fontSize: 12, color: C.muted, lineHeight: 18, textAlign: 'center', paddingHorizontal: 12 }}>
-            Tip: add winners, errors and 1st serve % next time to unlock a performance score and your trend line.
+            Add winners, errors and 1st serve % next time to get a performance score.
           </Text>
         )}
-        {first && <Text style={{ fontSize: 12, color: C.muted, lineHeight: 18, textAlign: 'center', paddingHorizontal: 12 }}>Log two more matches and your trend and skill chart will appear.</Text>}
+        {first && <Text style={{ fontSize: 12, color: C.muted, lineHeight: 18, textAlign: 'center', paddingHorizontal: 12 }}>Log two more matches to see your trend and skill chart.</Text>}
       </View>
 
       <View style={{ gap: 10, marginTop: 20 }}>
@@ -1408,7 +1408,7 @@ const push = {
   },
   async test() {
     const reg = await navigator.serviceWorker.ready;
-    await reg.showNotification('AceME reminders are on', { body: 'You will get a nudge when your weekly goal or streak is at risk.', icon: '/icon-192.png', tag: 'aceme-test' });
+    await reg.showNotification('AceME reminders are on', { body: "We'll notify you when your weekly goal or streak is at risk.", icon: '/icon-192.png', tag: 'aceme-test' });
   },
 };
 
@@ -1445,13 +1445,13 @@ function ReminderCard() {
       {state === 'denied' && <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 4, lineHeight: 18 }}>Notifications are blocked for AceME. Allow them in your browser or phone settings, then come back.</Text>}
       {state === 'off' && (
         <>
-          <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 4, lineHeight: 18 }}>Get a nudge when your weekly goal or streak is at risk. About one a day at most, and only when you need it.</Text>
+          <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 4, lineHeight: 18 }}>Get a notification when you're about to miss your weekly goal or lose a streak. One a day at most.</Text>
           <View style={{ marginTop: 10 }}><Btn label={busy ? 'Turning on...' : 'Turn on reminders'} onPress={turnOn} disabled={busy} /></View>
         </>
       )}
       {state === 'on' && (
         <>
-          <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 4, lineHeight: 18 }}>Reminders are on for this device. You will only hear from us when your goal or streak is at risk.</Text>
+          <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 4, lineHeight: 18 }}>Reminders are on for this device.</Text>
           <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
             <TouchableOpacity onPress={() => push.test().catch(() => setMsg('Could not show a test.'))}><Text style={{ color: C.accent, fontWeight: '800', fontSize: 13 }}>Send a test</Text></TouchableOpacity>
             <TouchableOpacity onPress={turnOff} disabled={busy}><Text style={{ color: C.muted, fontWeight: '700', fontSize: 13 }}>Turn off</Text></TouchableOpacity>
@@ -1514,7 +1514,7 @@ function GoalCard({ stats, goal, onGoal, locked }) {
 
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
         <Text style={{ fontSize: 12, color: C.ink, fontWeight: '700', flex: 1 }}>
-          {hit ? 'Weekly goal hit. Nice work!' : stats.thisWeek === 0 ? 'Log a session to get this week going.' : `${left} more to hit your goal.`}
+          {hit ? 'Weekly goal hit.' : stats.thisWeek === 0 ? 'Nothing logged yet this week.' : `${left} more to hit your goal.`}
         </Text>
         {!locked && (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -1693,7 +1693,7 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
         winRate: Math.round((wins / matchOnly.length) * 100), wins, losses,
         fs: statM.length ? aFS.toFixed(0) : '-', w: statM.length ? aW.toFixed(0) : '-', e: statM.length ? aE.toFixed(0) : '-', score: avgScore, trend,
       });
-      setShareMsg(r === 'downloaded' ? 'Saved as aceme-stats.png. Post it anywhere!' : '');
+      setShareMsg(r === 'downloaded' ? 'Saved as aceme-stats.png.' : '');
     } catch (e) { setShareMsg(e.message || 'Could not make the image.'); }
     setTimeout(() => setShareMsg(''), 4000);
   }
@@ -1724,7 +1724,7 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
         <View style={{ alignItems: 'center', paddingVertical: 36, gap: 16 }}>
           <BallMark size={64} />
           <Text style={{ fontSize: 20, fontWeight: '700', color: C.text }}>No matches yet</Text>
-          <Text style={{ fontSize: 13, color: C.muted, textAlign: 'center', maxWidth: 280, lineHeight: 20 }}>Log your first match and your stats, skill chart, and AI coaching will appear here.</Text>
+          <Text style={{ fontSize: 13, color: C.muted, textAlign: 'center', maxWidth: 280, lineHeight: 20 }}>Log a match and your stats, skill chart, and coaching will show up here.</Text>
           <Btn label="Log my first match" onPress={onLog} style={{ marginTop: 8 }} />
         </View>
       ) : (
@@ -1832,7 +1832,7 @@ function HistoryScreen({ matches, onLog, onEdit }) {
         <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12 }}>
           <Icon name="list" size={40} color={C.muted} />
           <Text style={{ color: C.muted, fontSize: 14 }}>No sessions logged yet</Text>
-          <Btn label="Log a Session" onPress={onLog} />
+          <Btn label="Log a session" onPress={onLog} />
         </View>
       ) : (
         <FlatList
@@ -1933,7 +1933,7 @@ function CoachScreen({ user, matches, isDemo, reports = [], onSaveReport }) {
   return (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
       <Text style={[s.brandText, { fontSize: 28, marginBottom: 4 }]}>AI Coach</Text>
-      <Text style={{ color: C.muted, fontSize: 13, marginBottom: 20 }}>Personalized analysis from your match history</Text>
+      <Text style={{ color: C.muted, fontSize: 13, marginBottom: 20 }}>Based on the matches you've logged.</Text>
 
       {!matchOnly.length && !latest ? (
         <Card style={{ padding: 40, alignItems: 'center' }}>
@@ -1956,7 +1956,7 @@ function CoachScreen({ user, matches, isDemo, reports = [], onSaveReport }) {
           {loading && (
             <Card style={{ padding: 24, alignItems: 'center', marginBottom: 14 }}>
               <View style={{ marginBottom: 8 }}><BallMark size={34} /></View>
-              <Text style={{ color: C.muted, fontSize: 13 }}>Reviewing your game…</Text>
+              <Text style={{ color: C.muted, fontSize: 13 }}>Reading your matches…</Text>
             </Card>
           )}
 
@@ -1997,13 +1997,13 @@ function CoachScreen({ user, matches, isDemo, reports = [], onSaveReport }) {
 // ─── Screen: Ask Coach (chat) ─────────────────────────────────────────────────
 const COACHES = {
   tech: {
-    id:'tech', name:'Technical', emoji:'chart', tagline:'Structured · Data-driven',
+    id:'tech', name:'Technical', emoji:'chart', tagline:'Numbers and drills',
     color: C.info, bgColor: 'rgba(14,116,144,0.10)', borderColor: 'rgba(14,116,144,0.4)',
     prompts: ['Break down my game from the data','What patterns in my losses?','Give me a practice plan','How do I cut errors?'],
     sys: (name, sl, hist) => `You are a technical tennis coach. Player: ${name}. Stats: ${sl}. ${hist}. Be precise, max 4 bullets under 20 words. Plain text only: no emojis, no symbols.`,
   },
   moti: {
-    id:'moti', name:'Motivational', emoji:'bolt', tagline:'Encouraging · Real talk',
+    id:'moti', name:'Motivational', emoji:'bolt', tagline:'Straight talk, with support',
     color: '#C2410C', bgColor: 'rgba(194,65,12,0.10)', borderColor: 'rgba(194,65,12,0.4)',
     prompts: ['Am I improving over time?','How to play more consistently?','How to stay focused under pressure?','How to enjoy the game more?'],
     sys: (name, sl, hist) => `You are a motivating tennis coach. Player: ${name}. Stats: ${sl}. ${hist}. Be encouraging, max 4 bullets under 18 words. Plain text only: no emojis, no symbols.`,
@@ -2145,7 +2145,7 @@ function ChatScreen({ user, matches, isDemo, savedChats, onSaveChats }) {
             <View style={{ alignItems: 'center', paddingTop: 40, gap: 12 }}>
               <Icon name={coach.emoji} size={40} color={coach.color} />
               <Text style={{ fontSize: 14, fontWeight: '700', color: coach.color }}>{coach.name} Coach</Text>
-              <Text style={{ fontSize: 12, color: C.muted, marginBottom: 16 }}>{matchOnly.length ? 'Ready to talk about your game.' : 'Ask general questions.'}</Text>
+              <Text style={{ fontSize: 12, color: C.muted, marginBottom: 16 }}>{matchOnly.length ? 'Ask about your matches.' : 'Ask about drills, tactics, or anything else.'}</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
                 {coach.prompts.map(q => (
                   <TouchableOpacity key={q} onPress={() => send(q)} style={s.btnGhost}>
@@ -2216,19 +2216,19 @@ function ChatScreen({ user, matches, isDemo, savedChats, onSaveChats }) {
 // ─── Guided demo tour ─────────────────────────────────────────────────────────
 const TOUR = [
   { icon: 'ball', title: 'Welcome to AceME',
-    body: 'AceME is a tennis performance tracker. Log your matches and practices, see what is working, and get AI coaching to fix what is not. Quick tour: 6 taps.' },
+    body: 'AceME tracks your tennis and coaches you from your own numbers. This is a short tour of some sample data.' },
   { icon: 'plus', title: '1. Log your stats', tab: 'dashboard', place: 'top',
-    body: 'After every match or practice, tap + Log. It takes about 30 seconds: score, winners, errors, first serve %.' },
+    body: 'After a match or practice, tap + Log. Pick win or loss and type the score. Stats are optional.' },
   { icon: 'chart', title: '2. See your game', tab: 'dashboard', place: 'bottom', idx: 0,
-    body: 'Home shows your win rate, serve %, and a skill radar so you can spot weak spots fast.' },
+    body: 'Home shows your win rate, 1st serve %, and a skill chart so you can see what is working.' },
   { icon: 'list', title: '3. Match history', tab: 'history', place: 'bottom', idx: 1,
-    body: 'Every match and practice you logged, in one list. Look back at what you did and how it went.' },
+    body: 'Everything you log ends up here, so you can look back at how a match went.' },
   { icon: 'sparkle', title: '4. Get coach feedback', tab: 'coach', place: 'bottom', idx: 2,
-    body: 'Tap Get My Analysis. A Technical coach and a Motivational coach break down your matches.' },
+    body: 'Tap Get my analysis. You get a technical read and a motivational one, based on your matches.' },
   { icon: 'chat', title: '5. Ask the coach anything', tab: 'chat', place: 'bottom', idx: 3,
-    body: 'Chat about drills, strategy, or a tough loss. Your coach knows your match history.' },
+    body: 'Ask about drills, tactics, or a loss you cannot shake. The coach has your match history.' },
   { icon: 'flag', title: 'Ready to track your game?', final: true,
-    body: 'You are looking at sample data. Make a free account to track your own matches.' },
+    body: 'That was sample data. Create a free account to track your own.' },
 ];
 
 function TourOverlay({ step, onNext, onSkip, onSignup }) {
