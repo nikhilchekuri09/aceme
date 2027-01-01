@@ -9,4 +9,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Send play-day reminders
-        run: curl -fsS -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "https://aceme-iw14.vercel.app/api/remind?mode=play"
+        run: |
+          curl -fsS -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "https://aceme-iw14.vercel.app/api/remind?mode=play"
