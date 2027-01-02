@@ -1,7 +1,6 @@
 // Reminder sender.
 //  - /api/remind            : daily (Vercel Cron). Pushes people whose weekly goal or streak is at risk.
 //  - /api/remind?mode=play  : hourly (GitHub Actions). Pushes "Did you play today?" on the days and hour each player chose.
-const webpush = require('web-push');
 
 // ---- reminder logic (kept in this file so it is the only one to update) ----
 // Pure reminder logic for the server. Dates are 'YYYY-MM-DD' strings (the user's local day).
@@ -96,6 +95,7 @@ module.exports = async function handler(req, res) {
   try {
     let subj = clean(process.env.VAPID_SUBJECT) || 'mailto:admin@example.com';
     if (!/^(mailto:|https?:)/i.test(subj)) subj = 'mailto:' + subj;
+    const webpush = require('web-push');
     webpush.setVapidDetails(subj, pub, priv);
     const subs = await sb('push_subs?select=endpoint,user_id,sub,tz');
     if (!subs.length) return res.status(200).json({ checked: 0, sent: 0 });
