@@ -10,4 +10,8 @@ jobs:
     steps:
       - name: Send play-day reminders
         run: |
-          curl -fsS -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "https://aceme-iw14.vercel.app/api/remind?mode=play"
+          code=$(curl -sS -o out.txt -w "%{http_code}" -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "https://aceme-iw14.vercel.app/api/remind?mode=play")
+          echo "HTTP $code"
+          cat out.txt
+          echo
+          [ "$code" -lt 300 ]
