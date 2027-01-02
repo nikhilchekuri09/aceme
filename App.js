@@ -180,6 +180,37 @@ function mondayOf(d) {
   x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
   return x;
 }
+// School calendar: Lewisville ISD 2026-27. Each entry is [first day, last day, name], inclusive, local dates.
+// Weekends next to a break are included. Update this list each August.
+const BREAKS = [
+  ['2026-09-05', '2026-09-07', 'Labor Day'],
+  ['2026-10-09', '2026-10-12', 'Fall holiday'],
+  ['2026-11-21', '2026-11-29', 'Thanksgiving break'],
+  ['2026-12-19', '2027-01-04', 'Winter break'],
+  ['2027-01-18', '2027-01-18', 'MLK Day'],
+  ['2027-02-15', '2027-02-15', "Presidents' Day"],
+  ['2027-03-13', '2027-03-21', 'Spring break'],
+  ['2027-05-22', '2027-08-11', 'Summer break'],
+];
+function breakOn(iso) {
+  for (const b of BREAKS) if (iso >= b[0] && iso <= b[1]) return { from: b[0], to: b[1], label: b[2] };
+  return null;
+}
+// A week (Mon to Sun) is a break week when 5 or more of its days are off. Break weeks never cost you a streak.
+function breakWeek(mon) {
+  let n = 0, hit = null;
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(mon); d.setDate(d.getDate() + i);
+    const b = breakOn(localISO(d));
+    if (b) { n++; hit = hit || b; }
+  }
+  return n >= 5 ? hit : null;
+}
+function resumeLabel(b) {
+  if (!b || b.label === 'Summer break') return null;
+  const d = parseISO(b.to); d.setDate(d.getDate() + 1);
+  return d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+}
 function goalStats(matches, goal, now = new Date()) {
   const counts = {};
   const dayHit = {};
@@ -200,14 +231,16 @@ function goalStats(matches, goal, now = new Date()) {
   if (thisWeek >= goal) streak++;
   for (let i = 0; i < 520; i++) {
     cur.setDate(cur.getDate() - 7);
+    if (breakWeek(cur)) continue;
     if ((counts[localISO(cur)] || 0) >= goal) streak++; else break;
   }
-  return { thisWeek, days, streak };
+  return { thisWeek, days, streak, breakWeek: breakWeek(thisMon) };
 }
 
 // Is the weekly goal or streak at risk? Returns { title, text } or null.
 function nudgeFor(matches, goal, now = new Date()) {
   if (!matches.length) return null;
+  if (breakOn(localISO(now)) || breakWeek(mondayOf(now))) return null;
   const st = goalStats(matches, goal, now);
   const need = goal - st.thisWeek;
   if (need <= 0) return null;
@@ -1858,6 +1891,7 @@ function ReminderCard({ remind, onRemind }) {
       {state === 'on' && (
         <>
           <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 4, lineHeight: 18 }}>Reminders are on for this device.</Text>
+          <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 2, lineHeight: 18 }}>{(() => { const br = breakOn(localISO(new Date())); if (!br) return 'They pause by themselves on school breaks.'; const back = resumeLabel(br); return `${br.label} right now, so they're paused${back ? ` until ${back}` : ' until school starts'}.`; })()}</Text>
           <PlaySchedule remind={remind} onRemind={onRemind} />
           <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
             <TouchableOpacity onPress={() => push.test().catch(() => setMsg('Could not show a test.'))}><Text style={{ color: C.accent, fontWeight: '800', fontSize: 13 }}>Send a test</Text></TouchableOpacity>
@@ -1921,7 +1955,7 @@ function GoalCard({ stats, goal, onGoal, locked, style }) {
 
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
         <Text style={{ fontSize: 12, color: C.ink, fontWeight: '700', flex: 1 }}>
-          {hit ? 'Weekly goal hit.' : stats.thisWeek === 0 ? 'Nothing logged yet this week.' : `${left} more to hit your goal.`}
+          {hit ? 'Weekly goal hit.' : stats.breakWeek ? `${stats.breakWeek.label}. Your streak is safe.` : stats.thisWeek === 0 ? 'Nothing logged yet this week.' : `${left} more to hit your goal.`}
         </Text>
         {!locked && (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
