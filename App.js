@@ -1783,18 +1783,87 @@ const push = {
   },
 };
 
-const HOURS = [[7, '7 AM'], [9, '9 AM'], [12, '12 PM'], [15, '3 PM'], [17, '5 PM'], [18, '6 PM'], [19, '7 PM'], [20, '8 PM'], [21, '9 PM']];
+// Reminder times run from 7:00 AM to 9:45 PM in quarter hours. Default is 4:15 PM, when team practice lets out.
+const DEFAULT_TIME = { hour: 16, min: 15 };
+const timeOk = h => h >= 7 && h <= 21;
+const fmtTime = (h, m) => `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
+
+function ClockPicker({ hour, min, onChange }) {
+  const [mode, setMode] = useState('hour');
+  const pm = hour >= 12;
+  const h12 = hour % 12 === 0 ? 12 : hour % 12;
+  const SIZE = 216, C0 = 108, R = 78;
+  const at = (i, r) => ({ x: C0 + r * Math.sin(i * Math.PI / 6), y: C0 - r * Math.cos(i * Math.PI / 6) });
+  const selIdx = mode === 'hour' ? h12 % 12 : Math.round(min / 5) % 12;
+  const hand = at(selIdx, R);
+  const flip = toPm => {
+    let h = toPm ? (hour % 12) + 12 : hour % 12;
+    if (!timeOk(h)) h = toPm ? 12 : 7;
+    fx.tap(); onChange(h, min);
+  };
+  const seg = on => ({ fontSize: 38, fontWeight: '700', fontFamily: HEAD, color: on ? C.accent : C.ink, fontVariant: ['tabular-nums'] });
+  const dial = [];
+  for (let i = 0; i < 12; i++) {
+    const p = at(i, R);
+    let label, on, off, press, lab;
+    if (mode === 'hour') {
+      const n = i === 0 ? 12 : i; const h24 = (n % 12) + (pm ? 12 : 0);
+      label = String(n); on = n === h12; off = !timeOk(h24); lab = `Hour ${n}`;
+      press = () => { fx.tap(); onChange(h24, min); setMode('min'); };
+    } else {
+      const m = i * 5; const quarter = m % 15 === 0;
+      label = quarter ? String(m).padStart(2, '0') : ''; on = m === min; off = !quarter; lab = quarter ? `Minute ${m}` : '';
+      press = () => { fx.tap(); onChange(hour, m); };
+    }
+    dial.push(
+      <TouchableOpacity key={i} disabled={off || (mode === 'min' && !label)} accessibilityLabel={lab || undefined} onPress={press}
+        style={{ position: 'absolute', left: p.x - 19, top: p.y - 19, width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? C.accent : 'transparent' }}>
+        {label ? <Text style={{ fontSize: 15, fontWeight: '700', color: on ? '#FFFFFF' : off ? C.border : C.ink }}>{label}</Text>
+               : <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: C.border }} />}
+      </TouchableOpacity>
+    );
+  }
+  return (
+    <View style={{ alignItems: 'center', marginTop: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <TouchableOpacity accessibilityLabel="Set hour" onPress={() => setMode('hour')}><Text style={seg(mode === 'hour')}>{h12}</Text></TouchableOpacity>
+          <Text style={[seg(false), { marginHorizontal: 2 }]}>:</Text>
+          <TouchableOpacity accessibilityLabel="Set minutes" onPress={() => setMode('min')}><Text style={seg(mode === 'min')}>{String(min).padStart(2, '0')}</Text></TouchableOpacity>
+        </View>
+        <View style={{ gap: 4 }}>
+          {[['AM', false], ['PM', true]].map(([l, isPm]) => (
+            <TouchableOpacity key={l} accessibilityLabel={l} onPress={() => pm !== isPm && flip(isPm)}
+              style={{ paddingHorizontal: 12, height: 30, borderRadius: 10, borderWidth: 1, borderColor: pm === isPm ? C.accent : C.border, backgroundColor: pm === isPm ? C.accentGlow : '#FFFFFF', alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: pm === isPm ? C.accent : C.muted }}>{l}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+      <View style={{ width: SIZE, height: SIZE, marginTop: 8, borderRadius: SIZE / 2, backgroundColor: '#F4F6F9', borderWidth: 1, borderColor: C.border }}>
+        <Svg width={SIZE} height={SIZE} style={{ position: 'absolute', left: -1, top: -1 }} pointerEvents="none">
+          <Line x1={C0} y1={C0} x2={hand.x} y2={hand.y} stroke={C.accent} strokeWidth={2} />
+          <Circle cx={C0} cy={C0} r={4} fill={C.accent} />
+        </Svg>
+        {dial}
+      </View>
+      <Text style={{ fontSize: 11, color: C.muted, marginTop: 6 }}>{mode === 'hour' ? 'Tap the hour, then the minutes.' : 'Tap the minutes, or tap the hour to change it.'}</Text>
+    </View>
+  );
+}
 /** Pick the days you usually play and what time to be asked "Did you play today?" */
 function PlaySchedule({ remind, onRemind }) {
   const days = (remind && remind.days) || [];
-  const hour = remind && Number.isInteger(remind.hour) ? remind.hour : 19;
-  const save = (d, h) => { fx.tap(); onRemind && onRemind({ days: d, hour: h }); };
-  const toggle = i => save(days.includes(i) ? days.filter(x => x !== i) : [...days, i].sort(), hour);
+  const hasHour = remind && Number.isInteger(remind.hour);
+  const hour = hasHour ? remind.hour : DEFAULT_TIME.hour;
+  const min = hasHour ? (Number.isInteger(remind.min) ? remind.min : 0) : DEFAULT_TIME.min;
+  const save = (d, h, m) => { fx.tap(); onRemind && onRemind({ days: d, hour: h, min: m }); };
+  const toggle = i => save(days.includes(i) ? days.filter(x => x !== i) : [...days, i].sort(), hour, min);
   const chip = on => ({ borderRadius: 12, borderWidth: 1, borderColor: on ? C.accent : C.border, backgroundColor: on ? C.accentGlow : '#FFFFFF', alignItems: 'center', justifyContent: 'center' });
   return (
     <View style={{ marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: C.border }}>
       <Text style={{ fontSize: 13, fontWeight: '800', color: C.ink }}>Ask me after I play</Text>
-      <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 2, lineHeight: 17 }}>On school days you get a nudge that opens the log screen, unless you already logged that day. Pick a time, and tap any extra days you play, like weekends.</Text>
+      <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 2, lineHeight: 17 }}>On school days you get a nudge that opens the log screen, unless you already logged that day. It starts at 4:15 PM, when practice lets out. Tap any extra days you play, like weekends.</Text>
       <View style={{ flexDirection: 'row', gap: 6, marginTop: 10 }}>
         {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
           <TouchableOpacity key={i} accessibilityLabel={`Play day ${['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][i]}`} onPress={() => toggle(i)} style={[chip(days.includes(i)), { flex: 1, height: 38 }]}>
@@ -1802,13 +1871,8 @@ function PlaySchedule({ remind, onRemind }) {
           </TouchableOpacity>
         ))}
       </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-        {HOURS.map(([h, label]) => (
-          <TouchableOpacity key={h} accessibilityLabel={`Remind at ${label}`} onPress={() => save(days, h)} style={[chip(hour === h), { paddingHorizontal: 12, height: 34 }]}>
-            <Text style={{ fontSize: 12, fontWeight: '700', color: hour === h ? C.accent : C.muted }}>{label}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      <Text style={{ fontSize: 13, fontWeight: '800', color: C.ink, marginTop: 14 }}>Remind me at {fmtTime(hour, min)}</Text>
+      <ClockPicker hour={hour} min={min} onChange={(h, m) => save(days, h, m)} />
     </View>
   );
 }
