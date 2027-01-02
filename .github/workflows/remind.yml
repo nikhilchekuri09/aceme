@@ -1,8 +1,8 @@
-# Calls the reminder endpoint every hour so "Did you play today?" nudges go out at each player's chosen time.
-name: AceME hourly reminders
+# Calls the reminder endpoint every 15 minutes from 7 AM to 10 PM Central so "Did you play today?" nudges go out at each player's chosen time.
+name: AceME reminders
 on:
   schedule:
-    - cron: '7 * * * *'
+    - cron: '2,17,32,47 13-23,0-3 * * *'
   workflow_dispatch:
 jobs:
   ping:
