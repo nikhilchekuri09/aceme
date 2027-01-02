@@ -95,7 +95,8 @@ module.exports = async function handler(req, res) {
   try {
     let subj = clean(process.env.VAPID_SUBJECT) || 'mailto:admin@example.com';
     if (!/^(mailto:|https?:)/i.test(subj)) subj = 'mailto:' + subj;
-    const webpush = require('web-push');
+    const wpMod = await import('web-push');
+    const webpush = wpMod.default || wpMod;
     webpush.setVapidDetails(subj, pub, priv);
     const subs = await sb('push_subs?select=endpoint,user_id,sub,tz');
     if (!subs.length) return res.status(200).json({ checked: 0, sent: 0 });
