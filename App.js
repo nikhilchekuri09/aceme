@@ -499,6 +499,7 @@ const ICONS = {
   list:         { d: ['M4 6h16M4 12h16M4 18h10'] },
   chart:        { d: ['M5 20v-9M12 20V5M19 20v-6'] },
   bolt:         { d: ['M13 2L4 14h7l-1 8 9-12h-7z'] },
+  bell:         { d: ['M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9', 'M10.3 21a1.94 1.94 0 0 0 3.4 0'] },
   flag:         { d: ['M5 21V4M5 4h12l-2.5 4L17 12H5'] },
   sparkle:      { d: ['M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z'] },
   chat:         { d: ['M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'] },
@@ -1768,10 +1769,12 @@ const push = {
     let tz = 'America/Chicago';
     try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || tz; } catch (e) {}
     await db.savePushSub(sub.toJSON(), tz);
+    try { window.dispatchEvent(new Event('aceme-push')); } catch (e) {}
   },
   async disable() {
     const sub = await this.current();
     if (sub) { const ep = sub.endpoint; await sub.unsubscribe(); await db.removePushSub(ep); }
+    try { window.dispatchEvent(new Event('aceme-push')); } catch (e) {}
   },
   async forgetThisDevice() {
     const sub = await this.current();
@@ -1783,8 +1786,8 @@ const push = {
   },
 };
 
-// Reminder times run from 7:00 AM to 9:45 PM in quarter hours. Default is 4:15 PM, when team practice lets out.
-const DEFAULT_TIME = { hour: 16, min: 15 };
+// Own-time reminder times run from 7:00 AM to 9:45 PM in quarter hours. The school-day reminder is fixed at 4:15 PM, when team practice lets out.
+const DEFAULT_TIME = { hour: 18, min: 0 };
 const timeOk = h => h >= 7 && h <= 21;
 const fmtTime = (h, m) => `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
 
@@ -1862,8 +1865,11 @@ function PlaySchedule({ remind, onRemind }) {
   const chip = on => ({ borderRadius: 12, borderWidth: 1, borderColor: on ? C.accent : C.border, backgroundColor: on ? C.accentGlow : '#FFFFFF', alignItems: 'center', justifyContent: 'center' });
   return (
     <View style={{ marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: C.border }}>
-      <Text style={{ fontSize: 13, fontWeight: '800', color: C.ink }}>Ask me after I play</Text>
-      <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 2, lineHeight: 17 }}>On school days you get a nudge that opens the log screen, unless you already logged that day. It starts at 4:15 PM, when practice lets out. Tap any extra days you play, like weekends.</Text>
+      <Text style={{ fontSize: 13, fontWeight: '800', color: C.ink }}>School days</Text>
+      <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 2, lineHeight: 17 }}>You get a nudge at 4:15 PM, right after practice, unless you already logged that day. This one is automatic and pauses on school breaks.</Text>
+
+      <Text style={{ fontSize: 13, fontWeight: '800', color: C.ink, marginTop: 16 }}>Your own time</Text>
+      <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 2, lineHeight: 17 }}>Play on your own, like weekends or over break? Pick the days and a time and we'll ask you after.</Text>
       <View style={{ flexDirection: 'row', gap: 6, marginTop: 10 }}>
         {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
           <TouchableOpacity key={i} accessibilityLabel={`Play day ${['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][i]}`} onPress={() => toggle(i)} style={[chip(days.includes(i)), { flex: 1, height: 38 }]}>
@@ -1871,8 +1877,12 @@ function PlaySchedule({ remind, onRemind }) {
           </TouchableOpacity>
         ))}
       </View>
-      <Text style={{ fontSize: 13, fontWeight: '800', color: C.ink, marginTop: 14 }}>Remind me at {fmtTime(hour, min)}</Text>
-      <ClockPicker hour={hour} min={min} onChange={(h, m) => save(days, h, m)} />
+      {days.length > 0 ? (
+        <>
+          <Text style={{ fontSize: 13, fontWeight: '800', color: C.ink, marginTop: 14 }}>Remind me at {fmtTime(hour, min)}</Text>
+          <ClockPicker hour={hour} min={min} onChange={(h, m) => save(days, h, m)} />
+        </>
+      ) : <Text style={{ fontSize: 11, color: C.muted, marginTop: 8 }}>No days picked, so no extra reminders.</Text>}
     </View>
   );
 }
@@ -1913,21 +1923,107 @@ function CourtShortcutCard() {
   );
 }
 
+// Can this browser be asked for reminders at all? (web, signed-in accounts, and either a push-capable browser or an iPhone that still needs installing)
+const canOfferReminders = () => Platform.OS === 'web' && USE_SUPABASE && !!VAPID_PUBLIC && typeof window !== 'undefined' && (push.canPush() || (isIOSWeb() && !isInstalled()));
+
+// Shown once, right after a new account is set up.
+function RemindersStep({ onDone }) {
+  const ios = isIOSWeb() && !isInstalled();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const turnOn = async () => {
+    setBusy(true); setMsg('');
+    try { await push.enable(); try { await push.test(); } catch (e) {} fx.success(); onDone(); return; }
+    catch (e) { setMsg(e.message === 'denied' ? 'Notifications are blocked right now. You can allow them later in your browser or phone settings.' : (e.message || 'Could not turn on reminders.')); }
+    setBusy(false);
+  };
+  return (
+    <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 28 }}>
+      <View style={{ width: 56, height: 56, borderRadius: 18, backgroundColor: C.ball, alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
+        <Icon name="bell" size={28} />
+      </View>
+      <Text style={[s.brandText, { fontSize: 28, marginBottom: 6 }]}>Don't forget to log practice</Text>
+      <Text style={{ color: C.textSoft, fontSize: 14, lineHeight: 21, marginBottom: 20 }}>
+        We send one nudge at 4:15 PM on school days, right after practice, so your sessions actually get logged. You can also set your own times for playing on your own.
+      </Text>
+      {ios ? (
+        <Card style={{ padding: 18, marginBottom: 16 }}>
+          <Text style={{ fontSize: 14, fontWeight: '800', color: C.ink, marginBottom: 6 }}>On iPhone, one quick step first</Text>
+          <Text style={{ fontSize: 13, color: C.textSoft, lineHeight: 20 }}>Tap the Share button in Safari, choose Add to Home Screen, then open AceME from your Home Screen. You'll see a card on the Home tab to turn reminders on.</Text>
+        </Card>
+      ) : null}
+      {msg ? <Text style={{ fontSize: 12, color: C.danger, marginBottom: 10, lineHeight: 18 }}>{msg}</Text> : null}
+      {ios
+        ? <Btn label="Got it" onPress={onDone} />
+        : <Btn label={busy ? 'Turning on...' : 'Turn on reminders'} onPress={turnOn} disabled={busy} />}
+      {!ios && <TouchableOpacity onPress={onDone} style={{ alignSelf: 'center', marginTop: 16, padding: 6 }}><Text style={{ color: C.muted, fontWeight: '700', fontSize: 13 }}>Not now</Text></TouchableOpacity>}
+    </ScrollView>
+  );
+}
+
+// Top-of-Home prompt for anyone who has not turned reminders on. "Later" hides it for 3 days.
+function ReminderPrompt() {
+  const KEY = 'aceme_remind_prompt_v1';
+  const [state, setState] = useState('checking');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [hidden, setHidden] = useState(() => { try { const t = Number(localStorage.getItem(KEY)); return !!t && Date.now() - t < 3 * 86400000; } catch (e) { return false; } });
+  useEffect(() => {
+    let live = true;
+    const check = async () => {
+      if (!canOfferReminders()) { live && setState('hidden'); return; }
+      if (isIOSWeb() && !isInstalled()) { live && setState('ios'); return; }
+      if (Notification.permission === 'denied') { live && setState('hidden'); return; }
+      let sub = null; try { sub = await push.current(); } catch (e) {}
+      live && setState(sub && Notification.permission === 'granted' ? 'hidden' : 'off');
+    };
+    check();
+    window.addEventListener('aceme-push', check);
+    return () => { live = false; window.removeEventListener('aceme-push', check); };
+  }, []);
+  if (hidden || state === 'checking' || state === 'hidden') return null;
+  const later = () => { setHidden(true); try { localStorage.setItem(KEY, String(Date.now())); } catch (e) {} };
+  const turnOn = async () => {
+    setBusy(true); setMsg('');
+    try { await push.enable(); try { await push.test(); } catch (e) {} fx.success(); }
+    catch (e) { setMsg(e.message === 'denied' ? 'Notifications are blocked. Allow them in your browser or phone settings.' : (e.message || 'Could not turn on reminders.')); }
+    setBusy(false);
+  };
+  return (
+    <View style={{ backgroundColor: '#FFFFFF', borderRadius: 20, borderWidth: 1, borderColor: C.border, padding: 14, marginBottom: 14, flexDirection: 'row', alignItems: 'center', gap: 12, ...SHADOW }}>
+      <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: C.ball, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name="bell" size={20} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 14, fontWeight: '800', color: C.ink, fontFamily: HEAD }}>Get a nudge after practice</Text>
+        <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 2, lineHeight: 17 }}>{state === 'ios' ? 'On iPhone, tap Share, then Add to Home Screen, and open AceME from there to turn reminders on.' : 'One reminder at 4:15 PM on school days so you never forget to log.'}</Text>
+        {msg ? <Text style={{ fontSize: 12, color: C.danger, marginTop: 4 }}>{msg}</Text> : null}
+        <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
+          {state === 'off' && <TouchableOpacity onPress={turnOn} disabled={busy}><Text style={{ color: C.accent, fontWeight: '800', fontSize: 13 }}>{busy ? 'Turning on...' : 'Turn on'}</Text></TouchableOpacity>}
+          <TouchableOpacity onPress={later}><Text style={{ color: C.muted, fontWeight: '700', fontSize: 13 }}>Later</Text></TouchableOpacity>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 function ReminderCard({ remind, onRemind }) {
   const [state, setState] = useState('checking'); // checking | off | on | denied | ios-install | hidden
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   useEffect(() => {
     let live = true;
-    (async () => {
+    const check = async () => {
       if (Platform.OS !== 'web' || !USE_SUPABASE || !VAPID_PUBLIC) { live && setState('hidden'); return; }
       if (isIOSWeb() && !isInstalled()) { live && setState('ios-install'); return; }
       if (!push.canPush()) { live && setState('hidden'); return; }
       if (Notification.permission === 'denied') { live && setState('denied'); return; }
       let sub = null; try { sub = await push.current(); } catch (e) {}
       live && setState(sub && Notification.permission === 'granted' ? 'on' : 'off');
-    })();
-    return () => { live = false; };
+    };
+    check();
+    window.addEventListener('aceme-push', check);
+    return () => { live = false; window.removeEventListener('aceme-push', check); };
   }, []);
   if (state === 'checking' || state === 'hidden') return null;
 
@@ -1953,7 +2049,7 @@ function ReminderCard({ remind, onRemind }) {
       {state === 'on' && (
         <>
           <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 4, lineHeight: 18 }}>Reminders are on for this device.</Text>
-          <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 2, lineHeight: 18 }}>{(() => { const br = breakOn(localISO(new Date())); if (!br) return 'They pause by themselves on school breaks.'; const back = resumeLabel(br); return `${br.label} right now, so they're paused${back ? ` until ${back}` : ' until school starts'}.`; })()}</Text>
+          <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 2, lineHeight: 18 }}>{(() => { const br = breakOn(localISO(new Date())); if (!br) return 'The school-day reminder pauses by itself on school breaks.'; const back = resumeLabel(br); return `${br.label} right now, so the school reminder is paused${back ? ` until ${back}` : ' until school starts'}. Your own-time reminders still go out.`; })()}</Text>
           <PlaySchedule remind={remind} onRemind={onRemind} />
           <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
             <TouchableOpacity onPress={() => push.test().catch(() => setMsg('Could not show a test.'))}><Text style={{ color: C.accent, fontWeight: '800', fontSize: 13 }}>Send a test</Text></TouchableOpacity>
@@ -2233,6 +2329,7 @@ function DashboardScreen({ user, matches, isDemo, goal = 3, onGoal, onLog, onLog
       </View>
 
       {!isDemo && <NudgeCard nudge={nudgeFor(matches, goal)} onLog={onLog} />}
+      {!isDemo && <ReminderPrompt />}
       <Row desk={desk} gap={GAP}>
         {matchOnly.length > 0 && <HeroCard rate={Math.round((wins / matchOnly.length) * 100)} wins={wins} losses={losses} style={{ marginBottom: GAP }} />}
         <GoalCard stats={gStats} goal={isDemo ? 3 : goal} onGoal={onGoal} locked={isDemo} style={{ marginBottom: GAP }} />
@@ -2836,7 +2933,7 @@ function TourOverlay({ step, onNext, onSkip, onSignup }) {
 }
 
 function AppInner({ onWide }) {
-  const [screen, setScreen]   = useState('loading');  // loading | landing | auth | onboarding | app | log
+  const [screen, setScreen]   = useState('loading');  // loading | landing | auth | onboarding | reminders | app | log
   const [user, setUser]       = useState(null);
   const [matches, setMatches] = useState([]);
   const [activeTab, setTab]   = useState('dashboard');
@@ -2909,7 +3006,7 @@ function AppInner({ onWide }) {
     setUser({ email: pending.email, name: pending.name });
     setIsDemo(false);
     setPending(null);
-    setScreen('app');
+    setScreen(canOfferReminders() ? 'reminders' : 'app');
   }
 
   function handleDemo() {
@@ -3028,6 +3125,15 @@ function AppInner({ onWide }) {
       <SafeAreaView style={[s.fill, { backgroundColor: C.bg }]}>
         <StatusBar style="dark" />
         <ResetPasswordScreen onDone={finishReset} onBack={async () => { recoveryRef.current = false; await db.signOut(); setScreen('auth'); }} />
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+
+  if (screen === 'reminders') return (
+    <SafeAreaProvider>
+      <SafeAreaView style={[s.fill, { backgroundColor: C.bg }]}>
+        <StatusBar style="dark" />
+        <RemindersStep onDone={() => setScreen('app')} />
       </SafeAreaView>
     </SafeAreaProvider>
   );
