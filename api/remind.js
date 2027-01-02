@@ -81,8 +81,13 @@ function localParts(tz, now = new Date()) {
 // "Did you play?" reminder on the player's chosen days and hour, skipped if they already logged today
 function playReminder(matches, remind, parts) {
   if (breakOn(parts.date)) return null;
-  if (!remind || !Array.isArray(remind.days) || !remind.days.includes(parts.weekday)) return null;
-  if (!Number.isInteger(remind.hour) || remind.hour !== parts.hour) return null;
+  const r = remind || {};
+  // Every school day (Mon to Fri, outside breaks) gets the reminder, plus any extra days the player picked.
+  const schoolDay = parts.weekday <= 4;
+  const picked = Array.isArray(r.days) && r.days.includes(parts.weekday);
+  if (!schoolDay && !picked) return null;
+  const hour = Number.isInteger(r.hour) ? r.hour : 19;
+  if (hour !== parts.hour) return null;
   if ((matches || []).some(m => m && m.date === parts.date)) return null;
   return { title: 'Did you play today?', text: 'Log it while it is fresh. It takes about 10 seconds.' };
 }
