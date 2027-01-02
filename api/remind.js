@@ -72,10 +72,10 @@ function todayIn(tz, now = new Date()) {
 // Local date, weekday (Mon=0) and hour in an IANA timezone
 function localParts(tz, now = new Date()) {
   try {
-    const f = new Intl.DateTimeFormat('en-US', { timeZone: tz || 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23', weekday: 'short' });
+    const f = new Intl.DateTimeFormat('en-US', { timeZone: tz || 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short' });
     const o = Object.fromEntries(f.formatToParts(now).map(x => [x.type, x.value]));
-    return { date: `${o.year}-${o.month}-${o.day}`, weekday: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(o.weekday), hour: Number(o.hour) };
-  } catch (e) { return { date: iso(now.getTime()), weekday: (now.getUTCDay() + 6) % 7, hour: now.getUTCHours() }; }
+    return { date: `${o.year}-${o.month}-${o.day}`, weekday: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(o.weekday), hour: Number(o.hour), minute: Number(o.minute) };
+  } catch (e) { return { date: iso(now.getTime()), weekday: (now.getUTCDay() + 6) % 7, hour: now.getUTCHours(), minute: now.getUTCMinutes() }; }
 }
 
 // "Did you play?" reminder on the player's chosen days and hour, skipped if they already logged today
@@ -86,8 +86,11 @@ function playReminder(matches, remind, parts) {
   const schoolDay = parts.weekday <= 4;
   const picked = Array.isArray(r.days) && r.days.includes(parts.weekday);
   if (!schoolDay && !picked) return null;
-  const hour = Number.isInteger(r.hour) ? r.hour : 19;
-  if (hour !== parts.hour) return null;
+  // Target time in minutes after midnight. Default 4:15 PM (team practice lets out at 4).
+  const target = Number.isInteger(r.hour) ? r.hour * 60 + (Number.isInteger(r.min) ? r.min : 0) : 16 * 60 + 15;
+  const now = parts.hour * 60 + (parts.minute || 0);
+  // The job runs at :02, :17, :32 and :47, so each 15 minute window holds exactly one run. That run can start up to about 13 minutes late.
+  if (now < target || now >= target + 15) return null;
   if ((matches || []).some(m => m && m.date === parts.date)) return null;
   return { title: 'Did you play today?', text: 'Log it while it is fresh. It takes about 10 seconds.' };
 }
