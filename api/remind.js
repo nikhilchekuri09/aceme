@@ -89,11 +89,14 @@ async function sb(path, opts = {}) {
 module.exports = async function handler(req, res) {
   const secret = process.env.CRON_SECRET;
   if (!secret || req.headers.authorization !== `Bearer ${secret}`) return res.status(401).json({ error: 'Not allowed.' });
-  const pub = process.env.VAPID_PUBLIC_KEY, priv = process.env.VAPID_PRIVATE_KEY;
+  const clean = v => String(v || '').trim().replace(/^["']|["']$/g, '');
+  const pub = clean(process.env.VAPID_PUBLIC_KEY), priv = clean(process.env.VAPID_PRIVATE_KEY);
   if (!SB_URL || !SERVICE || !pub || !priv) return res.status(500).json({ error: 'Reminders are not configured.' });
-  webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@example.com', pub, priv);
 
   try {
+    let subj = clean(process.env.VAPID_SUBJECT) || 'mailto:admin@example.com';
+    if (!/^(mailto:|https?:)/i.test(subj)) subj = 'mailto:' + subj;
+    webpush.setVapidDetails(subj, pub, priv);
     const subs = await sb('push_subs?select=endpoint,user_id,sub,tz');
     if (!subs.length) return res.status(200).json({ checked: 0, sent: 0 });
     const ids = [...new Set(subs.map(s => s.user_id))];
