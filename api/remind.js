@@ -6,9 +6,22 @@
 // Pure reminder logic for the server. Dates are 'YYYY-MM-DD' strings (the user's local day).
 // Mirrors nudgeFor() in App.js, but works from a plain "today" string so it can run in any timezone.
 const DAY = 86400000;
+// School calendar: Lewisville ISD 2026-27. [first day, last day, name], inclusive local dates. Update each August.
+const BREAKS = [
+  ['2026-09-05', '2026-09-07', 'Labor Day'],
+  ['2026-10-09', '2026-10-12', 'Fall holiday'],
+  ['2026-11-21', '2026-11-29', 'Thanksgiving break'],
+  ['2026-12-19', '2027-01-04', 'Winter break'],
+  ['2027-01-18', '2027-01-18', 'MLK Day'],
+  ['2027-02-15', '2027-02-15', "Presidents' Day"],
+  ['2027-03-13', '2027-03-21', 'Spring break'],
+  ['2027-05-22', '2027-08-11', 'Summer break'],
+];
+const breakOn = d => BREAKS.some(b => d >= b[0] && d <= b[1]);
 const toUTC = s => { const [y, m, d] = String(s).split('-').map(Number); return (y && m && d) ? Date.UTC(y, m - 1, d) : null; };
 const iso = t => new Date(t).toISOString().slice(0, 10);
 const mondayOf = t => t - ((new Date(t).getUTCDay() + 6) % 7) * DAY;
+const isBreakWeek = mon => { let n = 0; for (let i = 0; i < 7; i++) if (breakOn(iso(mon + i * DAY))) n++; return n >= 5; };
 
 function goalStats(matches, goal, todayStr) {
   const counts = {};
@@ -21,6 +34,7 @@ function goalStats(matches, goal, todayStr) {
   const thisWeek = counts[iso(mon)] || 0;
   let streak = thisWeek >= goal ? 1 : 0;
   for (let i = 1; i < 520; i++) {
+    if (isBreakWeek(mon - i * 7 * DAY)) continue;
     if ((counts[iso(mon - i * 7 * DAY)] || 0) >= goal) streak++; else break;
   }
   return { thisWeek, streak };
@@ -29,6 +43,7 @@ function goalStats(matches, goal, todayStr) {
 function nudgeFor(matches, goal, todayStr) {
   if (!Array.isArray(matches) || !matches.length) return null;
   const today = toUTC(todayStr); if (today == null) return null;
+  if (breakOn(todayStr) || isBreakWeek(mondayOf(today))) return null;
   const st = goalStats(matches, goal, todayStr);
   const need = goal - st.thisWeek;
   if (need <= 0) return null;
@@ -65,6 +80,7 @@ function localParts(tz, now = new Date()) {
 
 // "Did you play?" reminder on the player's chosen days and hour, skipped if they already logged today
 function playReminder(matches, remind, parts) {
+  if (breakOn(parts.date)) return null;
   if (!remind || !Array.isArray(remind.days) || !remind.days.includes(parts.weekday)) return null;
   if (!Number.isInteger(remind.hour) || remind.hour !== parts.hour) return null;
   if ((matches || []).some(m => m && m.date === parts.date)) return null;
