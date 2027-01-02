@@ -1794,7 +1794,7 @@ function PlaySchedule({ remind, onRemind }) {
   return (
     <View style={{ marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: C.border }}>
       <Text style={{ fontSize: 13, fontWeight: '800', color: C.ink }}>Ask me after I play</Text>
-      <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 2, lineHeight: 17 }}>Pick your usual days and a time. You get a nudge that opens the log screen, unless you already logged that day.</Text>
+      <Text style={{ fontSize: 12, color: C.textSoft, marginTop: 2, lineHeight: 17 }}>On school days you get a nudge that opens the log screen, unless you already logged that day. Pick a time, and tap any extra days you play, like weekends.</Text>
       <View style={{ flexDirection: 'row', gap: 6, marginTop: 10 }}>
         {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
           <TouchableOpacity key={i} accessibilityLabel={`Play day ${['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][i]}`} onPress={() => toggle(i)} style={[chip(days.includes(i)), { flex: 1, height: 38 }]}>
@@ -1802,15 +1802,13 @@ function PlaySchedule({ remind, onRemind }) {
           </TouchableOpacity>
         ))}
       </View>
-      {days.length > 0 ? (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-          {HOURS.map(([h, label]) => (
-            <TouchableOpacity key={h} accessibilityLabel={`Remind at ${label}`} onPress={() => save(days, h)} style={[chip(hour === h), { paddingHorizontal: 12, height: 34 }]}>
-              <Text style={{ fontSize: 12, fontWeight: '700', color: hour === h ? C.accent : C.muted }}>{label}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      ) : <Text style={{ fontSize: 11, color: C.muted, marginTop: 8 }}>No days picked, so this is off.</Text>}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+        {HOURS.map(([h, label]) => (
+          <TouchableOpacity key={h} accessibilityLabel={`Remind at ${label}`} onPress={() => save(days, h)} style={[chip(hour === h), { paddingHorizontal: 12, height: 34 }]}>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: hour === h ? C.accent : C.muted }}>{label}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
     </View>
   );
 }
